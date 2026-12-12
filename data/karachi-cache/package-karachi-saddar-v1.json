@@ -1,0 +1,578 @@
+{
+  "packageVersion": "1.0.0",
+  "generatedAt": "2026-12-12T09:23:34.841Z",
+  "districtId": "karachi-saddar-v1",
+  "districtLabel": "Saddar · Empress Market & M.A. Jinnah Road",
+  "crs": "EPSG:32642",
+  "originWgs84": {
+    "name": "Empress Market Origin",
+    "district": "Saddar",
+    "lat": 24.86222,
+    "lon": 67.02968,
+    "utmZone": 42,
+    "hemisphere": "N"
+  },
+  "bboxWgs84": {
+    "south": 24.8532,
+    "west": 67.0198,
+    "north": 24.8712,
+    "east": 67.0396
+  },
+  "playableBoundsLocal": {
+    "minX": -1000,
+    "maxX": 1000,
+    "minZ": -1000,
+    "maxZ": 1000
+  },
+  "source": {
+    "sourceKind": "overpass",
+    "format": "overpass-json",
+    "endpointUsed": "https://overpass-api.de/api/interpreter",
+    "rawFilename": "raw-karachi-saddar-v1.json",
+    "acquiredAt": "2026-12-12T09:23:05.463Z",
+    "processedAt": "2026-12-12T09:23:05.396Z",
+    "schemaVersion": 3
+  },
+  "artifacts": [
+    {
+      "role": "raw_source",
+      "filename": "raw-karachi-saddar-v1.json",
+      "byteSize": 2782616,
+      "sha256": "2789658fb33e300b2508f7f692fcf8773c12511af04a2222c318c1b1546db79f"
+    },
+    {
+      "role": "processed_dataset",
+      "filename": "processed-karachi-saddar-v1.json",
+      "byteSize": 3156120,
+      "sha256": "f63def813e50996dd6e25b28f595d84a2d869659c98ccd4ab5159a8a8ad50005"
+    },
+    {
+      "role": "quality_report",
+      "filename": "quality-karachi-saddar-v1.json",
+      "byteSize": 79818,
+      "sha256": "913e3fd84fa41834642bb962a32193b21144b2e6b97261fa4f598970bc2b9971"
+    },
+    {
+      "role": "source_metadata",
+      "filename": "meta-karachi-saddar-v1.json",
+      "byteSize": 648,
+      "sha256": "bd127ed390314c657c20d9e0aec43b59ea00e4229d865765ccea1484e28d7062"
+    }
+  ],
+  "rawElements": {
+    "total": 22204,
+    "node": 18511,
+    "way": 3645,
+    "relation": 48,
+    "other": 0
+  },
+  "buildings": {
+    "totalProcessed": 2721,
+    "geometryValid": 2720,
+    "geometryInvalid": 1,
+    "clippedToBounds": 112,
+    "withInnerCourtyardRings": 14,
+    "buildingsDroppedOutside": 10,
+    "reconciliation": {
+      "geometryInvalidExcluded": 1,
+      "heroLandmarkExcluded": 14,
+      "heroLandmarkPresentIds": [
+        "way/58734564",
+        "way/105972903",
+        "way/354298947",
+        "way/526498276",
+        "way/681523986",
+        "way/681523988",
+        "way/693168855",
+        "way/724176557",
+        "way/737451254",
+        "way/757521078",
+        "way/782313857",
+        "relation/9463320",
+        "relation/10452456",
+        "relation/12343444"
+      ],
+      "heroLandmarkMissingIds": [],
+      "skippedBuildingNoCount": 1,
+      "skippedBuildingNoIds": [
+        "way/734612905"
+      ],
+      "skippedDegenerateAreaCount": 1,
+      "skippedDegenerateAreaIds": [
+        "way/782510860"
+      ],
+      "skippedOutOfPlayableBoundsCount": 0,
+      "urbanFabricClassified": 2704,
+      "summedTotal": 2721,
+      "reconciled": true
+    },
+    "urbanArchetypes": {
+      "counts": {
+        "historic_saddar_commercial": 271,
+        "colonial_era_commercial": 94,
+        "traditional_mixed_use": 589,
+        "residential_walkup": 771,
+        "karachi_midrise_apartment": 286,
+        "modern_commercial_plaza": 83,
+        "market_shopping_building": 108,
+        "civic_institutional": 26,
+        "workshop_industrial": 449,
+        "neighborhood_mosque": 27
+      },
+      "sum": 2704,
+      "reconciled": true
+    },
+    "heights": {
+      "urbanFabric": {
+        "osmHeightTag": 0,
+        "osmLevelsTag": 163,
+        "verifiedSubtotal": 163,
+        "estimatedOrMissing": 2541,
+        "total": 2704
+      },
+      "heroLandmarks": {
+        "osmHeightTag": 0,
+        "osmLevelsTag": 5,
+        "verifiedSubtotal": 5,
+        "estimatedOrMissing": 9,
+        "total": 14,
+        "heroDetails": [
+          {
+            "osmId": "way/58734564",
+            "label": "Sindh High Court",
+            "heightSource": "osm_levels",
+            "heightMeters": null,
+            "levels": 4
+          },
+          {
+            "osmId": "way/105972903",
+            "label": "Sindh Assembly",
+            "heightSource": "osm_levels",
+            "heightMeters": null,
+            "levels": 3
+          },
+          {
+            "osmId": "way/354298947",
+            "label": "Rainbow Centre",
+            "heightSource": "osm_levels",
+            "heightMeters": null,
+            "levels": 10
+          },
+          {
+            "osmId": "way/526498276",
+            "label": "State Life Building",
+            "heightSource": "osm_levels",
+            "heightMeters": null,
+            "levels": 2
+          },
+          {
+            "osmId": "way/681523986",
+            "label": "St. Patrick's Cathedral",
+            "heightSource": "hero_estimated",
+            "heightMeters": null,
+            "levels": null
+          },
+          {
+            "osmId": "way/681523988",
+            "label": "Christ the King",
+            "heightSource": "hero_estimated",
+            "heightMeters": null,
+            "levels": null
+          },
+          {
+            "osmId": "way/693168855",
+            "label": "Heerjibhoy J. Behrana Parsi Fire Temple",
+            "heightSource": "hero_estimated",
+            "heightMeters": null,
+            "levels": null
+          },
+          {
+            "osmId": "way/724176557",
+            "label": "Gadhially Building",
+            "heightSource": "hero_estimated",
+            "heightMeters": null,
+            "levels": null
+          },
+          {
+            "osmId": "way/737451254",
+            "label": "Jahangir Park Reading Pavilion",
+            "heightSource": "hero_estimated",
+            "heightMeters": null,
+            "levels": null
+          },
+          {
+            "osmId": "way/757521078",
+            "label": "Noor Bhoy & Sons Building",
+            "heightSource": "osm_levels",
+            "heightMeters": null,
+            "levels": 4
+          },
+          {
+            "osmId": "way/782313857",
+            "label": "Saint Andrew's Church",
+            "heightSource": "hero_estimated",
+            "heightMeters": null,
+            "levels": null
+          },
+          {
+            "osmId": "relation/9463320",
+            "label": "Empress Market",
+            "heightSource": "hero_estimated",
+            "heightMeters": null,
+            "levels": null
+          },
+          {
+            "osmId": "relation/10452456",
+            "label": "KDA Building",
+            "heightSource": "hero_estimated",
+            "heightMeters": null,
+            "levels": null
+          },
+          {
+            "osmId": "relation/12343444",
+            "label": "Empress View",
+            "heightSource": "hero_estimated",
+            "heightMeters": null,
+            "levels": null
+          }
+        ]
+      },
+      "excludedRecords": {
+        "osmHeightTag": 0,
+        "osmLevelsTag": 0,
+        "verifiedSubtotal": 0,
+        "estimatedOrMissing": 3,
+        "total": 3
+      },
+      "overallProcessed": {
+        "osmHeightTag": 0,
+        "osmLevelsTag": 168,
+        "verifiedSubtotal": 168,
+        "estimatedOrMissing": 2553,
+        "total": 2721,
+        "reconciled": true,
+        "matchesQualityReportMissingCount": true
+      }
+    }
+  },
+  "roads": {
+    "totalSegments": 703,
+    "uniqueSourceWays": 701,
+    "clippedSegments": 117,
+    "splitParts": 4,
+    "droppedOutside": 7,
+    "geometryValid": 703,
+    "geometryInvalid": 0,
+    "oneWayCount": 122,
+    "widthKnownCount": 0,
+    "widthMissingCount": 703,
+    "totalLengthMeters": 91523.24,
+    "byHighwayClass": [
+      {
+        "highwayClass": "residential",
+        "segments": 261,
+        "totalLengthMeters": 28806.15,
+        "oneWayCount": 3,
+        "widthKnownCount": 0
+      },
+      {
+        "highwayClass": "service",
+        "segments": 251,
+        "totalLengthMeters": 18613.7,
+        "oneWayCount": 12,
+        "widthKnownCount": 0
+      },
+      {
+        "highwayClass": "tertiary",
+        "segments": 72,
+        "totalLengthMeters": 17477.58,
+        "oneWayCount": 32,
+        "widthKnownCount": 0
+      },
+      {
+        "highwayClass": "secondary",
+        "segments": 35,
+        "totalLengthMeters": 8172.53,
+        "oneWayCount": 21,
+        "widthKnownCount": 0
+      },
+      {
+        "highwayClass": "primary",
+        "segments": 27,
+        "totalLengthMeters": 9405.97,
+        "oneWayCount": 24,
+        "widthKnownCount": 0
+      },
+      {
+        "highwayClass": "living_street",
+        "segments": 12,
+        "totalLengthMeters": 1295.95,
+        "oneWayCount": 0,
+        "widthKnownCount": 0
+      },
+      {
+        "highwayClass": "trunk",
+        "segments": 10,
+        "totalLengthMeters": 4808.23,
+        "oneWayCount": 10,
+        "widthKnownCount": 0
+      },
+      {
+        "highwayClass": "trunk_link",
+        "segments": 10,
+        "totalLengthMeters": 1233.9,
+        "oneWayCount": 10,
+        "widthKnownCount": 0
+      },
+      {
+        "highwayClass": "primary_link",
+        "segments": 8,
+        "totalLengthMeters": 273.96,
+        "oneWayCount": 8,
+        "widthKnownCount": 0
+      },
+      {
+        "highwayClass": "footway",
+        "segments": 5,
+        "totalLengthMeters": 347.06,
+        "oneWayCount": 0,
+        "widthKnownCount": 0
+      },
+      {
+        "highwayClass": "path",
+        "segments": 3,
+        "totalLengthMeters": 146.51,
+        "oneWayCount": 0,
+        "widthKnownCount": 0
+      },
+      {
+        "highwayClass": "pedestrian",
+        "segments": 3,
+        "totalLengthMeters": 409.23,
+        "oneWayCount": 0,
+        "widthKnownCount": 0
+      },
+      {
+        "highwayClass": "tertiary_link",
+        "segments": 3,
+        "totalLengthMeters": 42.98,
+        "oneWayCount": 1,
+        "widthKnownCount": 0
+      },
+      {
+        "highwayClass": "busway",
+        "segments": 2,
+        "totalLengthMeters": 473.88,
+        "oneWayCount": 0,
+        "widthKnownCount": 0
+      },
+      {
+        "highwayClass": "secondary_link",
+        "segments": 1,
+        "totalLengthMeters": 15.61,
+        "oneWayCount": 1,
+        "widthKnownCount": 0
+      }
+    ],
+    "segmentSumReconciled": true
+  },
+  "landUseAndLandmarks": {
+    "landUseTotal": 131,
+    "landUseClipped": 25,
+    "landUseDroppedOutside": 3,
+    "landUseHeroCompoundIds": [
+      "way/313212947",
+      "way/681523985",
+      "way/681523987",
+      "way/909203137"
+    ],
+    "landUseByCategory": {
+      "other": 16,
+      "waterway": 9,
+      "park": 81,
+      "residential": 14,
+      "commercial": 11
+    },
+    "landmarksTotal": 1935,
+    "landmarksDroppedOutside": 4,
+    "landmarksByCategory": {
+      "amenity:bank": 62,
+      "place:city": 1,
+      "historic:marketplace": 1,
+      "amenity:school": 53,
+      "tourism:hotel": 58,
+      "amenity:post_office": 10,
+      "shop:jewelry": 89,
+      "shop:supermarket": 13,
+      "tourism:artwork": 1,
+      "shop:toys": 18,
+      "amenity:hospital": 37,
+      "amenity:restaurant": 84,
+      "amenity:police": 7,
+      "shop:car_parts": 13,
+      "amenity:fast_food": 29,
+      "amenity:doctors": 13,
+      "shop:bakery": 20,
+      "amenity:community_centre": 7,
+      "amenity:clinic": 24,
+      "amenity:car_rental": 3,
+      "amenity:marketplace": 45,
+      "shop:mall": 55,
+      "amenity:cinema": 11,
+      "shop:mobile_phone": 59,
+      "shop:electronics": 163,
+      "shop:computer": 32,
+      "amenity:cafe": 30,
+      "shop:car": 10,
+      "amenity:fuel": 15,
+      "amenity:courthouse": 3,
+      "shop:travel_agency": 26,
+      "shop:shoes": 32,
+      "shop:clothes": 88,
+      "shop:perfumery": 5,
+      "shop:craft": 2,
+      "amenity:atm": 1,
+      "shop:tobacco": 1,
+      "shop:optician": 13,
+      "shop:watches": 19,
+      "shop:leather": 6,
+      "shop:office_supplies": 1,
+      "shop:dairy": 11,
+      "shop:Caps": 1,
+      "amenity:ice_cream": 4,
+      "shop:photo": 11,
+      "shop:yes": 211,
+      "shop:uniforms": 1,
+      "shop:appliance": 8,
+      "shop:bag": 3,
+      "shop:fabric": 5,
+      "shop:sports": 1,
+      "shop:tailor": 7,
+      "shop:carpet": 2,
+      "shop:dry_cleaning": 2,
+      "amenity:pharmacy": 15,
+      "shop:books": 6,
+      "shop:hairdresser": 7,
+      "shop:motorcycle": 29,
+      "shop:baby_goods": 5,
+      "shop:bed": 4,
+      "shop:pet": 2,
+      "shop:ticket": 1,
+      "amenity:college": 3,
+      "shop:beauty": 6,
+      "shop:gift": 9,
+      "shop:tea": 9,
+      "amenity:place_of_worship": 58,
+      "amenity:library": 2,
+      "amenity:bureau_de_change": 1,
+      "amenity:parking": 3,
+      "amenity:bus_station": 3,
+      "place:neighbourhood": 3,
+      "place:town": 1,
+      "place:suburb": 3,
+      "shop:camera": 10,
+      "amenity:dentist": 12,
+      "shop:chemist": 2,
+      "shop:medical_supply": 16,
+      "shop:wholesale": 37,
+      "shop:car_repair": 59,
+      "shop:water": 1,
+      "shop:motorcycle_repair": 21,
+      "tourism:hostel": 4,
+      "shop:tyres": 1,
+      "amenity:car_wash": 1,
+      "historic:monument": 5,
+      "amenity:charging_station": 1,
+      "tourism:museum": 2,
+      "shop:kitchen": 8,
+      "shop:furniture": 22,
+      "shop:sewing": 9,
+      "shop:herbalist": 1,
+      "amenity:studio": 11,
+      "shop:fashion_accessories": 3,
+      "shop:cosmetics": 2,
+      "amenity:university": 4,
+      "shop:copyshop": 1,
+      "shop:stationery": 2,
+      "shop:repair": 14,
+      "amenity:social_centre": 2,
+      "shop:video_games": 4,
+      "shop:rental": 2,
+      "shop:houseware": 9,
+      "shop:printer_ink": 8,
+      "amenity:food_court": 3,
+      "shop:hardware": 4,
+      "shop:general": 9,
+      "shop:coffee": 2,
+      "shop:religion": 1,
+      "shop:honey": 1,
+      "amenity:internet_cafe": 4,
+      "amenity:bar": 4,
+      "historic:fort": 1,
+      "amenity:funeral_hall": 1,
+      "shop:bicycle": 1,
+      "amenity:theatre": 2,
+      "shop:butcher": 2,
+      "amenity:social_facility": 1,
+      "amenity:townhall": 3,
+      "amenity:driver_training": 1,
+      "shop:pawnbroker": 3,
+      "shop:video": 1,
+      "shop:health_food": 1,
+      "shop:fishing": 2,
+      "tourism:guest_house": 1,
+      "shop:caravan": 1,
+      "amenity:events_venue": 2,
+      "shop:paint": 1,
+      "shop:country_store": 2,
+      "amenity:shelter": 1,
+      "tourism:caravan_site": 1,
+      "shop:household_linen": 2,
+      "shop:interior_decoration": 2,
+      "shop:candles": 1,
+      "shop:truck_auto_parts": 1,
+      "historic:tomb": 1,
+      "amenity:fire_station": 1
+    }
+  },
+  "clipping": {
+    "roadsClipped": 115,
+    "roadsSplitParts": 4,
+    "roadsDroppedOutside": 7,
+    "buildingsClipped": 112,
+    "buildingsDroppedOutside": 10,
+    "landUseClipped": 25,
+    "landUseDroppedOutside": 3,
+    "landmarksDroppedOutside": 4
+  },
+  "projectionBenchmark": {
+    "crs": "EPSG:32642",
+    "utmZone": 42,
+    "utmCentralMeridianDeg": 69,
+    "originWgs84": {
+      "name": "Empress Market Origin",
+      "district": "Saddar",
+      "lat": 24.86222,
+      "lon": 67.02968,
+      "utmZone": 42,
+      "hemisphere": "N"
+    },
+    "originUtm": {
+      "easting": 300928.8894,
+      "northing": 2751131.1951
+    },
+    "scaleFactorAtOrigin": 1.00008927,
+    "meridianConvergenceDeg": -0.828666,
+    "sampleCount": 6097,
+    "utmRoundTripMaxErrorMeters": 0.000052099,
+    "utmRoundTripRmsErrorMeters": 0.000051962,
+    "utmRoundTripMaxLatLonDeltaDeg": 4.5953e-10,
+    "localRoundTripMaxErrorMeters": 0.000052099,
+    "localRoundTripRmsErrorMeters": 0.000051962,
+    "storageQuantizationStepMeters": 0.01,
+    "storedLandmarkSampleCount": 1935,
+    "storedLandmarkMaxDeltaMeters": 0.007004,
+    "storedLandmarkRmsDeltaMeters": 0.004016,
+    "accuracyDisclaimer": "Tolerances measure mathematical forward/inverse EPSG:32642 series consistency and 0.01 m JSON coordinate quantization only. They do not imply millimeter real-world geographical survey accuracy: source OpenStreetMap coordinates carry ~1-5 m urban digitization uncertainty, UTM point scale factor distortion at Saddar origin is 8.93e-5, and terrain uses a flat y=0 m datum."
+  }
+}
