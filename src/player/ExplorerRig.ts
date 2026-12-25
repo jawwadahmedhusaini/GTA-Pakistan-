@@ -156,8 +156,17 @@ export class ExplorerRig {
     return tex;
   }
 
-  public resetPosition(x: number, z: number, yawRadians: number): void {
-    this.root.position.set(x, groundHeightAt(x, z), z);
+  public resetPosition(
+    x: number,
+    z: number,
+    yawRadians: number,
+    elevationOverrideY?: number,
+  ): void {
+    const targetY =
+      elevationOverrideY !== undefined
+        ? Math.max(groundHeightAt(x, z), elevationOverrideY)
+        : groundHeightAt(x, z);
+    this.root.position.set(x, targetY, z);
     this.yaw = yawRadians;
     this.root.rotation.y = yawRadians;
     this.speedMetersPerSec = 0;
@@ -172,12 +181,14 @@ export class ExplorerRig {
     input: ExplorerMoveInput,
     cameraYawRadians: number,
     maxHalfExtentMeters: number,
+    resolveCollision?: (x: number, z: number, radius: number) => { x: number; z: number },
+    sampleElevation?: (x: number, z: number) => number,
   ): void {
-    const hasInput = Math.abs(input.forward) > 0.01 || Math.abs(input.strafe) > 0.01;
+    const rawMag = Math.hypot(input.forward, input.strafe);
+    const hasInput = rawMag > 0.01;
+    const analogScale = Math.min(1, rawMag);
     const targetSpeed = hasInput
-      ? input.sprint
-        ? this.sprintSpeed
-        : this.walkSpeed
+      ? (input.sprint ? this.sprintSpeed : this.walkSpeed) * analogScale
       : 0;
 
     // Frame-rate independent acceleration/deceleration
@@ -231,8 +242,23 @@ export class ExplorerRig {
       this.strideDistance += step;
     }
 
-    const groundY = groundHeightAt(this.root.position.x, this.root.position.z);
-    this.root.position.y = groundY;
+    // Resolve horizontal collisions every frame so closing a gate pushes the explorer gently clear
+    if (resolveCollision) {
+      const resolved = resolveCollision(this.root.position.x, this.root.position.z, 0.42);
+      this.root.position.x = resolved.x;
+      this.root.position.z = resolved.z;
+    }
+
+    const baseGroundY = groundHeightAt(this.root.position.x, this.root.position.z);
+    const sampledY = sampleElevation
+      ? Math.max(baseGroundY, sampleElevation(this.root.position.x, this.root.position.z))
+      : baseGroundY;
+    this.root.position.y = THREE.MathUtils.damp(
+      this.root.position.y,
+      sampledY,
+      14,
+      dt,
+    );
     this.root.rotation.y = this.yaw;
 
     // Distance-synced stride motion (prevents skating)

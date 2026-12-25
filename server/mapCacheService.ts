@@ -7,6 +7,7 @@ import {
   type KarachiDataPackageReport,
   type PackageFileArtifactDigest,
 } from '../src/map/dataPackageManifest.ts';
+import { classifyBuildingCategory } from '../src/map/buildingCategoryClassifier.ts';
 import { processGeospatialSource } from '../src/map/geospatialProcessor.ts';
 import type {
   DataQualityReport,
@@ -114,7 +115,11 @@ export class MapCacheService {
   }
 
   public async ensureCacheDir(): Promise<void> {
-    await fs.mkdir(this.cacheDir, { recursive: true });
+    try {
+      await fs.access(this.cacheDir);
+    } catch {
+      await fs.mkdir(this.cacheDir, { recursive: true });
+    }
   }
 
   public async getStatus(
@@ -415,6 +420,9 @@ export class MapCacheService {
       const raw = await fs.readFile(processedPath, 'utf8');
       const parsed = JSON.parse(raw) as ProcessedMapDataset;
       if (parsed.metadata?.schemaVersion === 3) {
+        for (const building of parsed.buildings) {
+          building.category = classifyBuildingCategory(building.tags);
+        }
         return parsed;
       }
     } catch {

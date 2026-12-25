@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { MapCacheService } from '../../../server/mapCacheService';
 import { SADDAR_MAP_CONFIG } from '../../config/mapConfig';
+import { classifyBuildingCategory } from '../../map/buildingCategoryClassifier';
 import type { ProcessedBuilding } from '../../map/geospatialTypes';
 import { classifyKarachiBuilding } from './karachiBuildingClassifier';
 import { solveSaddarUrbanFabric } from './UrbanFabricGeometrySolver';
@@ -40,7 +41,7 @@ test('classifyKarachiBuilding distinguishes typologies, skips building=no, and f
       osmId: 'way/2',
       category: 'mosque',
       name: 'Jamia Masjid Saddar',
-      tags: { building: 'yes', amenity: 'place_of_worship' },
+      tags: { building: 'yes', amenity: 'place_of_worship', religion: 'muslim' },
     }),
   );
   assert.ok(mosque);
@@ -68,7 +69,7 @@ test('classifyKarachiBuilding distinguishes typologies, skips building=no, and f
   const church = classifyKarachiBuilding(
     makeRectBuilding({
       osmId: 'way/4',
-      category: 'mosque',
+      category: 'church',
       name: 'Brooks Memorial Church',
       tags: { building: 'yes', amenity: 'place_of_worship', religion: 'christian' },
     }),
@@ -165,6 +166,146 @@ test('solveSaddarUrbanFabric builds 10-archetype articulated 3D urban tiles acro
           `Out-of-bounds index in tile ${tile.tileKey} bucket ${bucketName}`,
         );
       }
+    }
+  }
+});
+
+test('SP-11: classifyBuildingCategory and classifyKarachiBuilding reconcile worship religions consistently without defaulting unknown worship to mosque', () => {
+  const cases: Array<{
+    label: string;
+    osmId?: string;
+    name?: string | null;
+    tags: Record<string, string>;
+    expectedCategory: string;
+    expectedTypology: string;
+  }> = [
+    {
+      label: 'Christian worship',
+      tags: { building: 'yes', amenity: 'place_of_worship', religion: 'christian' },
+      expectedCategory: 'church',
+      expectedTypology: 'civic_institutional',
+    },
+    {
+      label: "St. Patrick's Cathedral OSM tags",
+      osmId: 'way/681523986',
+      name: "St. Patrick's Cathedral",
+      tags: { building: 'yes', amenity: 'place_of_worship', religion: 'christian', name: "St. Patrick's Cathedral" },
+      expectedCategory: 'church',
+      expectedTypology: 'civic_institutional',
+    },
+    {
+      label: 'Muslim worship',
+      tags: { building: 'yes', amenity: 'place_of_worship', religion: 'muslim' },
+      expectedCategory: 'mosque',
+      expectedTypology: 'neighborhood_mosque',
+    },
+    {
+      label: 'Jewish synagogue',
+      tags: { building: 'yes', amenity: 'place_of_worship', religion: 'jewish' },
+      expectedCategory: 'synagogue',
+      expectedTypology: 'civic_institutional',
+    },
+    {
+      label: 'Hindu temple',
+      tags: { building: 'yes', amenity: 'place_of_worship', religion: 'hindu' },
+      expectedCategory: 'hindu_temple',
+      expectedTypology: 'civic_institutional',
+    },
+    {
+      label: 'Buddhist temple',
+      tags: { building: 'yes', amenity: 'place_of_worship', religion: 'buddhist' },
+      expectedCategory: 'buddhist_temple',
+      expectedTypology: 'civic_institutional',
+    },
+    {
+      label: 'Sikh gurdwara',
+      tags: { building: 'yes', amenity: 'place_of_worship', religion: 'sikh' },
+      expectedCategory: 'gurdwara',
+      expectedTypology: 'civic_institutional',
+    },
+    {
+      label: 'Missing religion',
+      tags: { building: 'yes', amenity: 'place_of_worship' },
+      expectedCategory: 'place_of_worship',
+      expectedTypology: 'civic_institutional',
+    },
+    {
+      label: 'Unrecognized religion',
+      tags: { building: 'yes', amenity: 'place_of_worship', religion: 'solarian_order' },
+      expectedCategory: 'place_of_worship',
+      expectedTypology: 'civic_institutional',
+    },
+    {
+      label: 'building=church with amenity=place_of_worship',
+      tags: { building: 'church', amenity: 'place_of_worship' },
+      expectedCategory: 'church',
+      expectedTypology: 'civic_institutional',
+    },
+    {
+      label: 'Conflicting religion=christian + building=mosque',
+      tags: { building: 'mosque', amenity: 'place_of_worship', religion: 'christian' },
+      expectedCategory: 'church',
+      expectedTypology: 'civic_institutional',
+    },
+    {
+      label: 'Conflicting religion=muslim + building=church',
+      tags: { building: 'church', amenity: 'place_of_worship', religion: 'muslim' },
+      expectedCategory: 'mosque',
+      expectedTypology: 'neighborhood_mosque',
+    },
+    {
+      label: 'Ordinary school stays civic_institutional even with religion tag',
+      tags: { building: 'school', amenity: 'school', religion: 'christian' },
+      expectedCategory: 'school',
+      expectedTypology: 'civic_institutional',
+    },
+    {
+      label: 'Ordinary residential house unchanged',
+      tags: { building: 'house' },
+      expectedCategory: 'residential_house',
+      expectedTypology: 'residential_walkup',
+    },
+    {
+      label: 'Ordinary industrial warehouse unchanged',
+      tags: { building: 'warehouse' },
+      expectedCategory: 'warehouse',
+      expectedTypology: 'workshop_industrial',
+    },
+    {
+      label: 'Ordinary apartment block unchanged',
+      tags: { building: 'apartments' },
+      expectedCategory: 'modern_apartment',
+      expectedTypology: 'karachi_midrise_apartment',
+    },
+    {
+      label: 'Ordinary commercial plaza unchanged',
+      tags: { building: 'commercial', 'building:levels': '8' },
+      expectedCategory: 'commercial',
+      expectedTypology: 'modern_commercial_plaza',
+    },
+  ];
+
+  for (const tc of cases) {
+    const category = classifyBuildingCategory(tc.tags);
+    assert.equal(category, tc.expectedCategory, `${tc.label}: unexpected category`);
+
+    const parsedLevels = tc.tags['building:levels'] ? Number(tc.tags['building:levels']) : null;
+    const urban = classifyKarachiBuilding(
+      makeRectBuilding({
+        osmId: tc.osmId ?? `way/sp11_${tc.label}`,
+        name: tc.name ?? null,
+        category,
+        levels: parsedLevels,
+        heightKnown: parsedLevels !== null,
+        tags: tc.tags,
+      }),
+    );
+    assert.ok(urban, `${tc.label}: expected ClassifiedUrbanBuilding`);
+    assert.equal(urban.typology, tc.expectedTypology, `${tc.label}: unexpected urban typology`);
+
+    if (tc.expectedCategory !== 'mosque') {
+      assert.notEqual(urban.typology, 'neighborhood_mosque', `${tc.label}: non-mosque must not use mosque typology`);
+      assert.notEqual(urban.wallMaterialKey, 'mosqueIvory', `${tc.label}: non-mosque must not use mosque ivory material`);
     }
   }
 });

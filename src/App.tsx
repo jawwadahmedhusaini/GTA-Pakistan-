@@ -22,9 +22,31 @@ import { AtmospherePhotoStrip } from './ui/AtmospherePhotoStrip';
 import { GameHud } from './ui/GameHud';
 import { LoadingScreen } from './ui/LoadingScreen';
 import { MainMenu } from './ui/MainMenu';
+import { MobileTouchControls } from './ui/MobileTouchControls';
 import { PauseMenu } from './ui/PauseMenu';
 import { SettingsModal } from './ui/SettingsModal';
 import { SurveyInspectorOverlay } from './ui/SurveyInspectorOverlay';
+import { InteractionPromptHud } from './ui/InteractionPromptHud';
+import { ShopLedgerModal } from './ui/ShopLedgerModal';
+import { HeritagePlaqueModal } from './ui/HeritagePlaqueModal';
+import { OrganConsoleModal } from './ui/OrganConsoleModal';
+import {
+  ViewpointOverlayBar,
+  type ActiveViewpointInfo,
+} from './ui/ViewpointOverlayBar';
+import { PipeOrganAudioEngine } from './audio/PipeOrganAudio';
+import type { EmpressMarketStallRig } from './buildings/heritage/EmpressMarketStallsBuilder';
+import type { EmpressPlaqueRig } from './buildings/heritage/EmpressMarketCourtyardBuilder';
+import type { StPatricksPipeOrganRig } from './buildings/heritage/StPatricksInteriorPropsBuilder';
+import {
+  MarketShopStore,
+  type MarketShopState,
+} from './interaction/marketShopStore';
+import type {
+  InteractionFeedbackToast,
+  InteractionFocusSnapshot,
+} from './interaction/interactionTypes';
+import { shouldShowMobileTouchControls } from './player/touchControlsMath';
 
 const INITIAL_TELEMETRY: EngineTelemetry = {
   fps: 60,
@@ -104,11 +126,76 @@ export default function App() {
     useState<ProcessedMapDataset | null>(null);
   const [selectedFeature, setSelectedFeature] =
     useState<SelectedSurveyFeature | null>(null);
+  const [touchControlsEnabled, setTouchControlsEnabled] = useState<boolean>(() =>
+    shouldShowMobileTouchControls(),
+  );
+  const [interactionFocus, setInteractionFocus] =
+    useState<InteractionFocusSnapshot | null>(null);
+  const [interactionFeedback, setInteractionFeedback] =
+    useState<InteractionFeedbackToast | null>(null);
+  const shopStoreRef = useRef<MarketShopStore | null>(null);
+  if (!shopStoreRef.current) {
+    shopStoreRef.current = new MarketShopStore();
+  }
+  const [shopState, setShopState] = useState<MarketShopState>(() =>
+    shopStoreRef.current!.getState(),
+  );
+  const [activeStall, setActiveStall] = useState<EmpressMarketStallRig | null>(null);
+  const [activePlaque, setActivePlaque] = useState<EmpressPlaqueRig | null>(null);
+  const [activeOrgan, setActiveOrgan] = useState<StPatricksPipeOrganRig | null>(null);
+  const [activeViewpoint, setActiveViewpoint] = useState<ActiveViewpointInfo | null>(null);
+  const organAudioRef = useRef<PipeOrganAudioEngine | null>(null);
+  if (!organAudioRef.current) {
+    organAudioRef.current = new PipeOrganAudioEngine();
+  }
+
+  useEffect(() => {
+    const store = shopStoreRef.current;
+    if (!store) return;
+    return store.subscribe((next) => setShopState(next));
+  }, []);
+
+  useEffect(() => {
+    const audio = organAudioRef.current;
+    if (!audio) return;
+    const unsub = audio.subscribe((snap) => {
+      engineRef.current?.setOrganVoiceActivity(snap.voiceActivity);
+    });
+    return () => {
+      unsub();
+      audio.dispose();
+    };
+  }, []);
+
+  useEffect(() => {
+    const syncTouch = () => setTouchControlsEnabled(shouldShowMobileTouchControls());
+    window.addEventListener('resize', syncTouch);
+    return () => window.removeEventListener('resize', syncTouch);
+  }, []);
 
   const playStateRef = useRef(playState);
   playStateRef.current = playState;
   const settingsOpenRef = useRef(settingsOpen);
   settingsOpenRef.current = settingsOpen;
+  const activeStallRef = useRef(activeStall);
+  activeStallRef.current = activeStall;
+  const activePlaqueRef = useRef(activePlaque);
+  activePlaqueRef.current = activePlaque;
+  const activeOrganRef = useRef(activeOrgan);
+  activeOrganRef.current = activeOrgan;
+  const activeViewpointRef = useRef(activeViewpoint);
+  activeViewpointRef.current = activeViewpoint;
+
+  useEffect(() => {
+    const modalOpen = Boolean(settingsOpen || activeStall || activePlaque || activeOrgan);
+    engineRef.current?.setUiModalActive(modalOpen);
+  }, [settingsOpen, activeStall, activePlaque, activeOrgan]);
+
+  useEffect(() => {
+    if (playState !== 'playing') {
+      organAudioRef.current?.stopVoluntary();
+    }
+  }, [playState]);
 
   const transitionToState = useCallback((next: EnginePlayState) => {
     playStateRef.current = next;
@@ -178,6 +265,12 @@ export default function App() {
         setProcessedDataset(dataset);
         document.body.dataset.geospatial = dataset ? 'ready' : 'empty';
       },
+      onInteractionFocusChange: (focus) => setInteractionFocus(focus),
+      onInteractionFeedback: (toast) => setInteractionFeedback(toast),
+      onOpenStallLedger: (stall) => setActiveStall(stall),
+      onOpenHeritagePlaque: (plaque) => setActivePlaque(plaque),
+      onOpenOrganConsole: (organ) => setActiveOrgan(organ),
+      onViewpointChange: (vp) => setActiveViewpoint(vp),
     });
 
     engineRef.current = engine;
@@ -208,6 +301,59 @@ export default function App() {
           event.preventDefault();
           settingsOpenRef.current = false;
           setSettingsOpen(false);
+        }
+        return;
+      }
+
+      if (activeStallRef.current) {
+        if (isEscape) {
+          event.preventDefault();
+          activeStallRef.current = null;
+          setActiveStall(null);
+        }
+        return;
+      }
+
+      if (activePlaqueRef.current) {
+        if (isEscape) {
+          event.preventDefault();
+          activePlaqueRef.current = null;
+          setActivePlaque(null);
+        }
+        return;
+      }
+
+      if (activeOrganRef.current) {
+        if (isEscape) {
+          event.preventDefault();
+          activeOrganRef.current = null;
+          setActiveOrgan(null);
+        }
+        return;
+      }
+
+      if (activeViewpointRef.current) {
+        if (
+          activeViewpointRef.current.kind === 'organ_loft' &&
+          event.code === 'KeyG' &&
+          !event.repeat
+        ) {
+          event.preventDefault();
+          engineRef.current?.openActiveCathedralOrgan();
+          return;
+        }
+        if (
+          activeViewpointRef.current.kind === 'spire_overlook' &&
+          event.code === 'KeyB' &&
+          !event.repeat
+        ) {
+          event.preventDefault();
+          engineRef.current?.ringCathedralTwinPeal();
+          return;
+        }
+        if (isEscape || event.code === 'KeyE') {
+          event.preventDefault();
+          engineRef.current?.exitViewpoint();
         }
         return;
       }
@@ -273,6 +419,28 @@ export default function App() {
     return true;
   }, [settings.timeOfDay]);
 
+  const handleTouchMoveInput = useCallback((forward: number, strafe: number) => {
+    engineRef.current?.setVirtualMoveInput(forward, strafe);
+  }, []);
+
+  const handleTouchSprintChange = useCallback((active: boolean) => {
+    engineRef.current?.setVirtualSprint(active);
+  }, []);
+
+  const handleTouchZoomStep = useCallback((deltaY: number) => {
+    engineRef.current?.applyZoomStep(deltaY);
+  }, []);
+
+  const showMobileControls =
+    playState === 'playing' &&
+    touchControlsEnabled &&
+    !atmosphereOpen &&
+    !settingsOpen &&
+    !activeStall &&
+    !activePlaque &&
+    !activeOrgan &&
+    !activeViewpoint;
+
   return (
     <div className="relative h-screen w-screen overflow-hidden bg-[#141517]">
       {/* Isolated WebGL canvas mount point */}
@@ -297,12 +465,96 @@ export default function App() {
           showDebugInfo={settings.showDebugInfo}
           surveyModeActive={surveyModeActive}
           atmosphereOpen={atmosphereOpen}
+          touchControlsActive={showMobileControls}
           onToggleCamera={() => engineRef.current?.toggleCameraView()}
           onToggleSurvey={() => engineRef.current?.toggleSurveyMode()}
           onToggleAtmosphere={() => setAtmosphereOpen((prev) => !prev)}
           onOpenSettings={() => setSettingsOpen(true)}
           onPause={() => transitionToState('paused')}
           onResetToOrigin={() => engineRef.current?.resetExplorerToOrigin()}
+        />
+      )}
+
+      {showMobileControls && (
+        <MobileTouchControls
+          cameraMode={telemetry.cameraMode}
+          onMoveInput={handleTouchMoveInput}
+          onSprintChange={handleTouchSprintChange}
+          onZoomStep={handleTouchZoomStep}
+        />
+      )}
+
+      {playState === 'playing' &&
+        !atmosphereOpen &&
+        !settingsOpen &&
+        !activeStall &&
+        !activePlaque &&
+        !activeOrgan &&
+        !activeViewpoint && (
+        <InteractionPromptHud
+          focus={interactionFocus}
+          feedback={interactionFeedback}
+          touchControlsActive={showMobileControls}
+          onTrigger={() => {
+            engineRef.current?.interactions.triggerFocused();
+          }}
+        />
+      )}
+
+      {playState === 'playing' &&
+        activeViewpoint &&
+        !settingsOpen &&
+        !activeStall &&
+        !activePlaque &&
+        !activeOrgan && (
+        <ViewpointOverlayBar
+          viewpoint={activeViewpoint}
+          onExit={() => engineRef.current?.exitViewpoint()}
+          onSecondaryAction={
+            activeViewpoint.kind === 'organ_loft'
+              ? () => {
+                  engineRef.current?.openActiveCathedralOrgan();
+                }
+              : activeViewpoint.kind === 'spire_overlook'
+                ? () => {
+                    engineRef.current?.ringCathedralTwinPeal();
+                  }
+                : undefined
+          }
+        />
+      )}
+
+      {playState === 'playing' && activeOrgan && !settingsOpen && (
+        <OrganConsoleModal
+          organTitle={activeOrgan.label}
+          audioEngine={organAudioRef.current!}
+          onClose={() => setActiveOrgan(null)}
+        />
+      )}
+
+      {playState === 'playing' && activePlaque && !settingsOpen && (
+        <HeritagePlaqueModal
+          plaque={activePlaque}
+          onClose={() => setActivePlaque(null)}
+        />
+      )}
+
+      {playState === 'playing' && activeStall && !settingsOpen && (
+        <ShopLedgerModal
+          stall={activeStall}
+          shopState={shopState}
+          onBuy={(item) =>
+            shopStoreRef.current!.buyItem({
+              stallId: activeStall.id,
+              stallNumber: activeStall.stallNumber,
+              tradeName: activeStall.tradeName,
+              vendorName: activeStall.vendorName,
+              name: item.name,
+              unit: item.unit,
+              pricePkr: item.pricePkr,
+            })
+          }
+          onClose={() => setActiveStall(null)}
         />
       )}
 

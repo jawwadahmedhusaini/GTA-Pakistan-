@@ -5,6 +5,10 @@ import type {
   ProcessedMapDataset,
   ProcessedRoad,
 } from '../../map/geospatialTypes';
+import {
+  classifyWorshipTags,
+  isWorshipBuildingCategory,
+} from '../../map/buildingCategoryClassifier.ts';
 
 export type KarachiUrbanTypology =
   | 'historic_saddar_commercial'
@@ -338,30 +342,16 @@ export function classifyKarachiBuilding(
       ? Math.min(28, Math.round(building.levels))
       : null;
 
-  const religion = (building.tags.religion ?? '').toLowerCase();
-  const isNonMuslimWorship =
-    religion === 'christian' ||
-    religion === 'hindu' ||
-    religion === 'zoroastrian' ||
-    religion === 'parsi' ||
-    religion === 'sikh' ||
-    bTag === 'church' ||
-    bTag === 'cathedral' ||
-    bTag === 'temple' ||
-    nameLower.includes('church') ||
-    nameLower.includes('cathedral') ||
-    nameLower.includes('shrine') ||
-    nameLower.includes('temple') ||
-    nameLower.includes('fire temple');
+  const worship = classifyWorshipTags(building.tags);
+  const resolvedWorshipCategory = worship.isPlaceOfWorship
+    ? worship.category
+    : isWorshipBuildingCategory(building.category)
+      ? building.category
+      : null;
 
-  const isMuslimMosque =
-    !isNonMuslimWorship &&
-    (religion === 'muslim' ||
-      bTag === 'mosque' ||
-      nameLower.includes('masjid') ||
-      nameLower.includes('mosque') ||
-      nameLower.includes('imambargah') ||
-      nameLower.includes('jamaat khana'));
+  const isMuslimMosque = resolvedWorshipCategory === 'mosque';
+  const isNonMuslimOrGenericWorship =
+    resolvedWorshipCategory !== null && resolvedWorshipCategory !== 'mosque';
 
   const isExplicitMarket =
     bTag === 'retail' ||
@@ -396,7 +386,7 @@ export function classifyKarachiBuilding(
   if (isMuslimMosque) {
     typology = 'neighborhood_mosque';
   } else if (
-    isNonMuslimWorship ||
+    isNonMuslimOrGenericWorship ||
     building.category === 'school' ||
     building.category === 'college' ||
     building.category === 'public_building' ||
@@ -405,7 +395,6 @@ export function classifyKarachiBuilding(
     bTag === 'college' ||
     bTag === 'civic' ||
     bTag === 'public' ||
-    amenity === 'place_of_worship' ||
     amenity === 'school' ||
     amenity === 'college' ||
     amenity === 'hospital' ||

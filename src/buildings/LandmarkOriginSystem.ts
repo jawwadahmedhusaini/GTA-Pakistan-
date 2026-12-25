@@ -15,6 +15,8 @@ export class LandmarkOriginSystem {
   private readonly beaconRings: THREE.Mesh[] = [];
   private readonly originMonument: THREE.Group;
   private readonly datumMedallion: THREE.Group;
+  private empressShowcaseActive = false;
+  private surveyModeActive = false;
 
   constructor() {
     this.group.name = 'saddar_geospatial_markers';
@@ -315,8 +317,18 @@ export class LandmarkOriginSystem {
   }
 
   public setEmpressShowcaseActive(active: boolean): void {
-    this.originMonument.visible = !active;
-    this.datumMedallion.visible = active;
+    this.empressShowcaseActive = active;
+    this.syncMarkerVisibility();
+  }
+
+  public setSurveyModeActive(active: boolean): void {
+    this.surveyModeActive = active;
+    this.syncMarkerVisibility();
+  }
+
+  private syncMarkerVisibility(): void {
+    this.originMonument.visible = !this.empressShowcaseActive;
+    this.datumMedallion.visible = this.empressShowcaseActive && this.surveyModeActive;
   }
 
   public update(elapsedSeconds: number): void {

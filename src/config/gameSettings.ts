@@ -98,6 +98,59 @@ export const DEFAULT_GAME_SETTINGS: GameSettings = {
   postProcessingEnabled: true,
 };
 
+export function detectMobileOrLowMemoryDevice(): boolean {
+  if (typeof window === 'undefined' || typeof navigator === 'undefined') {
+    return false;
+  }
+  const ua = navigator.userAgent || '';
+  if (/Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(ua)) {
+    return true;
+  }
+  const deviceMem = (navigator as { deviceMemory?: number }).deviceMemory;
+  if (typeof deviceMem === 'number' && deviceMem <= 4) {
+    return true;
+  }
+  const minScreen = Math.min(window.screen?.width || 1920, window.screen?.height || 1080);
+  if ((navigator.maxTouchPoints || 0) > 1 && minScreen <= 900) {
+    return true;
+  }
+  return false;
+}
+
+export function resolveSafeRuntimeProfile(
+  profile: QualityProfile,
+  isMobile: boolean,
+  isSoftwareGl: boolean,
+): QualityProfile {
+  if (isSoftwareGl) {
+    return {
+      ...profile,
+      maxPixelRatio: 1,
+      shadowsEnabled: false,
+      shadowCascades: 0,
+      anisotropyCap: 1,
+      gtaoEnabled: false,
+      bloomEnabled: false,
+      smaaEnabled: false,
+    };
+  }
+  if (isMobile) {
+    return {
+      ...profile,
+      maxPixelRatio: Math.min(profile.maxPixelRatio, 1.25),
+      shadowsEnabled: false,
+      shadowMapSize: 512,
+      shadowCascades: 0,
+      chunkLoadRadius: Math.min(profile.chunkLoadRadius, 3),
+      anisotropyCap: Math.min(profile.anisotropyCap, 2),
+      gtaoEnabled: false,
+      bloomEnabled: false,
+      smaaEnabled: false,
+    };
+  }
+  return profile;
+}
+
 const VALID_TIMES: readonly TimeOfDayPreset[] = [
   'morning',
   'afternoon',
@@ -112,27 +165,36 @@ export function loadGameSettings(): GameSettings {
   if (typeof window === 'undefined') {
     return { ...DEFAULT_GAME_SETTINGS };
   }
+  const isMobile = detectMobileOrLowMemoryDevice();
+  const fallbackSettings: GameSettings = isMobile
+    ? {
+        ...DEFAULT_GAME_SETTINGS,
+        quality: 'low',
+        postProcessingEnabled: false,
+      }
+    : { ...DEFAULT_GAME_SETTINGS };
+
   try {
     const raw = window.localStorage.getItem(SETTINGS_STORAGE_KEY);
-    if (!raw) return { ...DEFAULT_GAME_SETTINGS };
+    if (!raw) return fallbackSettings;
     const parsed = JSON.parse(raw) as Partial<GameSettings>;
     const quality: GraphicsQuality =
       parsed.quality && parsed.quality in QUALITY_PROFILES
         ? parsed.quality
-        : DEFAULT_GAME_SETTINGS.quality;
+        : fallbackSettings.quality;
     const timeOfDay: TimeOfDayPreset =
       parsed.timeOfDay && VALID_TIMES.includes(parsed.timeOfDay)
         ? parsed.timeOfDay
-        : DEFAULT_GAME_SETTINGS.timeOfDay;
+        : fallbackSettings.timeOfDay;
     const cameraSensitivity =
       typeof parsed.cameraSensitivity === 'number' &&
       Number.isFinite(parsed.cameraSensitivity)
         ? Math.min(2.5, Math.max(0.3, parsed.cameraSensitivity))
-        : DEFAULT_GAME_SETTINGS.cameraSensitivity;
+        : fallbackSettings.cameraSensitivity;
     const showDebugInfo =
       typeof parsed.showDebugInfo === 'boolean'
         ? parsed.showDebugInfo
-        : DEFAULT_GAME_SETTINGS.showDebugInfo;
+        : fallbackSettings.showDebugInfo;
     const solarHour =
       typeof parsed.solarHour === 'number' && Number.isFinite(parsed.solarHour)
         ? Math.min(23.5, Math.max(6.0, parsed.solarHour))
@@ -140,7 +202,7 @@ export function loadGameSettings(): GameSettings {
     const postProcessingEnabled =
       typeof parsed.postProcessingEnabled === 'boolean'
         ? parsed.postProcessingEnabled
-        : DEFAULT_GAME_SETTINGS.postProcessingEnabled;
+        : fallbackSettings.postProcessingEnabled;
 
     return {
       quality,
@@ -151,7 +213,7 @@ export function loadGameSettings(): GameSettings {
       postProcessingEnabled,
     };
   } catch {
-    return { ...DEFAULT_GAME_SETTINGS };
+    return fallbackSettings;
   }
 }
 

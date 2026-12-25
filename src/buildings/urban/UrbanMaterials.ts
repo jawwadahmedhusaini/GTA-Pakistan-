@@ -910,8 +910,9 @@ function makeBazaarAwningTexture(): {
   return { map, normalMap, roughnessMap };
 }
 
-export function createUrbanMaterials(): UrbanMaterialSet {
+export function createUrbanMaterials(textureSize: number = 512): UrbanMaterialSet {
   const plinth = makePlasterOrStoneTexture({
+    size: textureSize,
     baseRgb: [72, 69, 65],
     altRgb: [86, 82, 77],
     mortarRgb: [52, 50, 47],
@@ -923,6 +924,7 @@ export function createUrbanMaterials(): UrbanMaterialSet {
   });
 
   const ochreStone = makePlasterOrStoneTexture({
+    size: textureSize,
     baseRgb: [198, 173, 134],
     altRgb: [179, 152, 114],
     mortarRgb: [152, 132, 102],
@@ -934,6 +936,7 @@ export function createUrbanMaterials(): UrbanMaterialSet {
   });
 
   const warmPlaster = makePlasterOrStoneTexture({
+    size: textureSize,
     baseRgb: [214, 200, 177],
     altRgb: [190, 174, 150],
     mode: 'plaster_stucco',
@@ -944,6 +947,7 @@ export function createUrbanMaterials(): UrbanMaterialSet {
   });
 
   const terracottaPlaster = makePlasterOrStoneTexture({
+    size: textureSize,
     baseRgb: [192, 146, 118],
     altRgb: [168, 122, 96],
     mode: 'plaster_stucco',
@@ -954,6 +958,7 @@ export function createUrbanMaterials(): UrbanMaterialSet {
   });
 
   const redBrick = makePlasterOrStoneTexture({
+    size: textureSize,
     baseRgb: [152, 72, 52],
     altRgb: [118, 52, 38],
     mortarRgb: [188, 178, 159],
@@ -965,6 +970,7 @@ export function createUrbanMaterials(): UrbanMaterialSet {
   });
 
   const modernConcrete = makePlasterOrStoneTexture({
+    size: textureSize,
     baseRgb: [188, 185, 178],
     altRgb: [162, 159, 152],
     mode: 'formwork_concrete',
@@ -975,6 +981,7 @@ export function createUrbanMaterials(): UrbanMaterialSet {
   });
 
   const mosqueIvory = makePlasterOrStoneTexture({
+    size: textureSize,
     baseRgb: [232, 229, 222],
     altRgb: [216, 212, 204],
     mode: 'plaster_stucco',
@@ -985,6 +992,7 @@ export function createUrbanMaterials(): UrbanMaterialSet {
   });
 
   const facadeTrim = makePlasterOrStoneTexture({
+    size: textureSize,
     baseRgb: [179, 172, 160],
     altRgb: [158, 151, 140],
     mode: 'plaster_stucco',
@@ -995,6 +1003,7 @@ export function createUrbanMaterials(): UrbanMaterialSet {
   });
 
   const roofScreed = makePlasterOrStoneTexture({
+    size: textureSize,
     baseRgb: [158, 151, 142],
     altRgb: [130, 124, 116],
     mode: 'rooftop_screed',
@@ -1218,8 +1227,8 @@ export function disposeUrbanMaterialSet(materials: UrbanMaterialSet): void {
 export class UrbanMaterials {
   public readonly bucketMaterials: UrbanMaterialSet;
 
-  constructor(initialAnisotropy: number = 4, _textureSize: number = 512) {
-    this.bucketMaterials = createUrbanMaterials();
+  constructor(initialAnisotropy: number = 4, textureSize: number = 512) {
+    this.bucketMaterials = createUrbanMaterials(textureSize);
     applyUrbanMaterialAnisotropy(this.bucketMaterials, initialAnisotropy);
   }
 

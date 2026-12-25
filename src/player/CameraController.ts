@@ -26,6 +26,8 @@ export class CameraController {
 
   private tourAngle = 0.45;
   private snapNextUpdate = false;
+  private inspectPos: THREE.Vector3 | null = null;
+  private inspectTarget: THREE.Vector3 | null = null;
 
   private readonly currentPos = new THREE.Vector3(
     -14 + Math.sin(0.45) * 124,
@@ -94,6 +96,30 @@ export class CameraController {
     this.orbitYaw = yawRadians;
     this.orbitPitch = THREE.MathUtils.clamp(pitchRadians, -0.36, 1.28);
     this.orbitDistance = THREE.MathUtils.clamp(distanceMeters, 3.5, 95);
+    this.inspectPos = null;
+    this.inspectTarget = null;
+    this.snapNextUpdate = true;
+  }
+
+  public setInspectView(
+    px: number,
+    py: number,
+    pz: number,
+    tx: number,
+    ty: number,
+    tz: number,
+  ): void {
+    this.inspectPos = new THREE.Vector3(px, py, pz);
+    this.inspectTarget = new THREE.Vector3(tx, ty, tz);
+    this.currentPos.copy(this.inspectPos);
+    this.currentTarget.copy(this.inspectTarget);
+    this.camera.position.copy(this.inspectPos);
+    this.camera.lookAt(this.inspectTarget);
+  }
+
+  public clearInspectView(): void {
+    this.inspectPos = null;
+    this.inspectTarget = null;
     this.snapNextUpdate = true;
   }
 
@@ -212,6 +238,11 @@ export class CameraController {
     anchorPosition: THREE.Vector3,
     colliderObjects: THREE.Object3D[] = [],
   ): void {
+    if (this.inspectPos && this.inspectTarget) {
+      this.camera.position.copy(this.inspectPos);
+      this.camera.lookAt(this.inspectTarget);
+      return;
+    }
     if (this.mode === 'tour') {
       this.tourAngle += dt * 0.14;
       const radius = 124;

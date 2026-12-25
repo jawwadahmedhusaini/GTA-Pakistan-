@@ -25,6 +25,7 @@ export class EnvironmentSystem {
   private readonly scene: THREE.Scene;
   private readonly renderer: THREE.WebGLRenderer;
   private readonly isSoftwareGl: boolean;
+  private readonly isMobileDevice: boolean;
   private readonly sky: Sky;
   private readonly cloudDome: KarachiCloudSkyDome;
   private readonly skylineRing: KarachiSkylineRing;
@@ -60,10 +61,12 @@ export class EnvironmentSystem {
     scene: THREE.Scene,
     renderer: THREE.WebGLRenderer,
     isSoftwareGl: boolean,
+    isMobileDevice: boolean = false,
   ) {
     this.scene = scene;
     this.renderer = renderer;
     this.isSoftwareGl = isSoftwareGl;
+    this.isMobileDevice = isMobileDevice;
 
     // Atmospheric Karachi Sky dome (built-in Sky clouds disabled in favor of KarachiCloudSkyDome;
     // sun disc spike disabled so Mie halo illuminates softly without 60,000-nit HalfFloat bloom blowouts)
@@ -86,7 +89,7 @@ export class EnvironmentSystem {
     this.scene.add(this.dustMotes.points);
 
     // Pooled Saddar night illumination (streetlamps + architectural monument uplights)
-    this.nightLighting = new KarachiNightLightingSystem(14);
+    this.nightLighting = new KarachiNightLightingSystem(isSoftwareGl ? 5 : 14);
     this.scene.add(this.nightLighting.group);
 
     // Horizon-matched atmospheric haze
@@ -403,6 +406,9 @@ export class EnvironmentSystem {
 
   private rebuildSkyEnvironment(state: KarachiAtmosphereState): void {
     this.lastBakedSolarHour = state.solarHour;
+    if (this.isMobileDevice) {
+      return;
+    }
 
     const envScene = new THREE.Scene();
     const envSky = new Sky();
@@ -443,23 +449,28 @@ export class EnvironmentSystem {
     });
     envScene.add(new THREE.Mesh(upperGeo, upperMat));
 
-    const pmrem = new THREE.PMREMGenerator(this.renderer);
-    pmrem.compileEquirectangularShader();
-    const nextTarget = pmrem.fromScene(envScene, 0.035);
+    let pmrem: THREE.PMREMGenerator | null = null;
+    try {
+      pmrem = new THREE.PMREMGenerator(this.renderer);
+      pmrem.compileEquirectangularShader();
+      const nextTarget = pmrem.fromScene(envScene, 0.035);
 
-    this.scene.environment = nextTarget.texture;
-    this.envRenderTarget?.dispose();
-    this.envRenderTarget = nextTarget;
-
-    pmrem.dispose();
-    envSky.geometry.dispose();
-    if (envSky.material instanceof THREE.Material) {
-      envSky.material.dispose();
+      this.scene.environment = nextTarget.texture;
+      this.envRenderTarget?.dispose();
+      this.envRenderTarget = nextTarget;
+    } catch {
+      // Skip IBL PMREM if driver lacks HalfFloat render target support
+    } finally {
+      pmrem?.dispose();
+      envSky.geometry.dispose();
+      if (envSky.material instanceof THREE.Material) {
+        envSky.material.dispose();
+      }
+      groundGeo.dispose();
+      groundMat.dispose();
+      upperGeo.dispose();
+      upperMat.dispose();
     }
-    groundGeo.dispose();
-    groundMat.dispose();
-    upperGeo.dispose();
-    upperMat.dispose();
   }
 
   public dispose(): void {

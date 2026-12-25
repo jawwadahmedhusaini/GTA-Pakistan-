@@ -63,4 +63,18 @@ test('solveSaddarStreetProps generates parks, Karachi trees, K-Electric poles, t
       assert.ok(Number.isFinite(wp.x) && Number.isFinite(wp.z));
     }
   }
+
+  // Verify zero stray date palms inside Empress Market footprint / Bagh-e-Empress central lawns
+  const strayEmpressPalms = result.datePalms.filter(
+    (p) => p.x > -72 && p.x < 40 && p.z > -88 && p.z < 20,
+  );
+  assert.equal(strayEmpressPalms.length, 0, 'No generic date palms may spawn inside Empress Market grounds');
+});
+
+test('createDatePalmCrownGeometry builds curved multi-tier pinnate palm fronds', async () => {
+  const { createDatePalmCrownGeometry } = await import('./KarachiPropGeometries');
+  const crownGeo = createDatePalmCrownGeometry();
+  const pos = crownGeo.getAttribute('position');
+  assert.ok(pos.count > 2500, `Expected rich pinnate frond crown geometry, got ${pos.count} vertices`);
+  crownGeo.dispose();
 });

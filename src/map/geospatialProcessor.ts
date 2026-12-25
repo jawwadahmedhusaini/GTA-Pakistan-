@@ -22,6 +22,9 @@ import type {
   Wgs84CoordTuple,
 } from './geospatialTypes.ts';
 import type { RawSourceFormat } from './overpassQuery.ts';
+import { classifyBuildingCategory } from './buildingCategoryClassifier.ts';
+
+export { classifyBuildingCategory };
 
 interface OverpassNodeElement {
   type: 'node';
@@ -558,24 +561,6 @@ function normalizeGeoJson(rawJson: string): {
   return { rawCount: geoFeatures.length, features: normalized };
 }
 
-function classifyBuildingCategory(tags: Record<string, string>): string {
-  const b = (tags.building ?? '').toLowerCase();
-  if (tags.amenity === 'place_of_worship' || b === 'mosque') return 'mosque';
-  if (tags.amenity === 'school' || tags.amenity === 'college' || b === 'school') {
-    return 'school';
-  }
-  if (b === 'apartments') return 'modern_apartment';
-  if (b === 'residential' || b === 'house' || b === 'terrace') return 'residential_house';
-  if (b === 'commercial' || b === 'retail' || b === 'shop') return 'commercial';
-  if (b === 'office') return 'office';
-  if (b === 'warehouse' || b === 'industrial') return 'warehouse';
-  if (b === 'public' || b === 'civic' || b === 'hospital' || b === 'government') {
-    return 'public_building';
-  }
-  if (tags.shop) return 'shop';
-  if (tags.historic) return 'historic_masonry';
-  return b && b !== 'yes' ? b : 'unspecified_building';
-}
 
 function classifyLandUseCategory(tags: Record<string, string>): LandUseCategory {
   if (tags.railway) return 'railway';

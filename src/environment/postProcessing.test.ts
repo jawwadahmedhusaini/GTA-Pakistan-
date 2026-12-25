@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { QUALITY_PROFILES } from '../config/gameSettings';
+import {
+  QUALITY_PROFILES,
+  resolveSafeRuntimeProfile,
+} from '../config/gameSettings';
 import { evaluateKarachiAtmosphereState } from './karachiSolarMath';
 import { KarachiColorGradeShader } from './KarachiColorGradeShader';
 
@@ -20,6 +23,30 @@ test('Quality profiles scale GTAO, Bloom, and SMAA cleanly across presets', () =
   assert.equal(QUALITY_PROFILES.ultra.gtaoEnabled, true);
   assert.equal(QUALITY_PROFILES.ultra.bloomEnabled, true);
   assert.equal(QUALITY_PROFILES.ultra.smaaEnabled, true);
+});
+
+test('resolveSafeRuntimeProfile clamps mobile & software WebGL VRAM load while preserving desktop quality', () => {
+  const desktopHigh = resolveSafeRuntimeProfile(QUALITY_PROFILES.high, false, false);
+  assert.equal(desktopHigh.gtaoEnabled, true);
+  assert.equal(desktopHigh.bloomEnabled, true);
+  assert.equal(desktopHigh.smaaEnabled, true);
+  assert.equal(desktopHigh.shadowCascades, 3);
+  assert.equal(desktopHigh.maxPixelRatio, 2);
+
+  const mobileHigh = resolveSafeRuntimeProfile(QUALITY_PROFILES.high, true, false);
+  assert.ok(mobileHigh.maxPixelRatio <= 1.25);
+  assert.ok(mobileHigh.chunkLoadRadius <= 3);
+  assert.equal(mobileHigh.shadowsEnabled, false);
+  assert.equal(mobileHigh.shadowCascades, 0);
+  assert.equal(mobileHigh.gtaoEnabled, false);
+  assert.equal(mobileHigh.bloomEnabled, false);
+  assert.equal(mobileHigh.smaaEnabled, false);
+
+  const swUltra = resolveSafeRuntimeProfile(QUALITY_PROFILES.ultra, false, true);
+  assert.equal(swUltra.maxPixelRatio, 1);
+  assert.equal(swUltra.anisotropyCap, 1);
+  assert.equal(swUltra.shadowsEnabled, false);
+  assert.equal(swUltra.gtaoEnabled, false);
 });
 
 test('KarachiColorGradeShader exposes calibrated uniforms and valid GLSL passes', () => {

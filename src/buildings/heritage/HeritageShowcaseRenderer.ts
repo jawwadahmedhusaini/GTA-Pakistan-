@@ -4,9 +4,17 @@ import type { ProcessedMapDataset } from '../../map/geospatialTypes';
 import {
   buildEmpressMarketMonument,
   type AnimatedClockHands,
+  type EmpressMarketInteractiveRig,
 } from './EmpressMarketBuilder';
 import { HeritageMaterials } from './HeritageMaterials';
 import { buildSaddarHeroLandmarks } from './SaddarLandmarksBuilder';
+import type {
+  ChristTheKingInteractiveRig,
+  StPatricksCompoundInteractiveRig,
+} from './StPatricksCathedralBuilder';
+import type { StPatricksPortalDoorsInteractiveRig } from './StPatricksPortalDoorsBuilder';
+import { ST_PATRICKS_PARISH_BUILDING_IDS } from './StPatricksParishBuildingsBuilder';
+import type { StPatricksParishInteractiveRig } from './StPatricksParishPropsBuilder';
 
 export interface HeritageShowcaseStats {
   empressBuilt: boolean;
@@ -24,9 +32,17 @@ export class HeritageShowcaseRenderer {
   private readonly materials: HeritageMaterials;
   private readonly isSoftwareGl: boolean;
   private readonly ownedGeometries: THREE.BufferGeometry[] = [];
+  private readonly ownedMaterials: THREE.Material[] = [];
   private readonly clockHands: AnimatedClockHands[] = [];
+  private readonly animators: Array<(elapsedSeconds: number, nightFactor?: number) => void> = [];
+  private readonly nightFactorCallbacks: Array<(nightFactor: number) => void> = [];
 
   private empressBuilt = false;
+  private empressInteractiveRig: EmpressMarketInteractiveRig | null = null;
+  private stPatricksCompoundRig: StPatricksCompoundInteractiveRig | null = null;
+  private christTheKingRig: ChristTheKingInteractiveRig | null = null;
+  private stPatricksCathedralRig: StPatricksPortalDoorsInteractiveRig | null = null;
+  private stPatricksParishRig: StPatricksParishInteractiveRig | null = null;
   private landmarkIds: string[] = [];
   private handledBuildingIds = new Set<string>();
   private handledLandUseIds = new Set<string>();
@@ -65,12 +81,15 @@ export class HeritageShowcaseRenderer {
       );
       this.group.add(empressResult.group);
       this.ownedGeometries.push(...empressResult.geometries);
+      this.ownedMaterials.push(...empressResult.extraMaterials);
       this.clockHands.push(...empressResult.clockHands);
+      this.animators.push(empressResult.fountainUpdate);
       this.handledBuildingIds.add(empressBuilding.osmId);
       if (empressGrounds) {
         this.handledLandUseIds.add(empressGrounds.osmId);
       }
       this.empressBuilt = true;
+      this.empressInteractiveRig = empressResult.interactiveRig;
       this.landmarkIds.push(empressBuilding.osmId);
       empressLightAnchors = empressResult.worldNightLightAnchors;
     }
@@ -83,6 +102,12 @@ export class HeritageShowcaseRenderer {
     );
     this.group.add(landmarksResult.group);
     this.ownedGeometries.push(...landmarksResult.geometries);
+    if (landmarksResult.extraMaterials) {
+      this.ownedMaterials.push(...landmarksResult.extraMaterials);
+    }
+    if (landmarksResult.nightFactorCallbacks) {
+      this.nightFactorCallbacks.push(...landmarksResult.nightFactorCallbacks);
+    }
     for (const id of landmarksResult.handledBuildingOsmIds) {
       this.handledBuildingIds.add(id);
     }
@@ -90,12 +115,24 @@ export class HeritageShowcaseRenderer {
       this.handledLandUseIds.add(id);
     }
     this.landmarkIds.push(...landmarksResult.landmarkIds);
+    this.stPatricksCompoundRig = landmarksResult.stPatricksCompoundRig ?? null;
+    this.christTheKingRig = landmarksResult.christTheKingRig ?? null;
+    this.stPatricksCathedralRig = landmarksResult.stPatricksCathedralRig ?? null;
+    this.stPatricksParishRig = landmarksResult.stPatricksParishRig ?? null;
 
     // Collect warm sandstone architectural uplight anchors for Dusk & Night NearestLightPool
     this.landmarkLightAnchors.push(...empressLightAnchors);
+    this.landmarkLightAnchors.push(...landmarksResult.worldNightLightAnchors);
 
     for (const b of dataset.buildings) {
       if (!landmarksResult.handledBuildingOsmIds.has(b.osmId)) continue;
+      if (
+        b.osmId === 'way/681523986' ||
+        b.osmId === 'way/681523988' ||
+        ST_PATRICKS_PARISH_BUILDING_IDS.has(b.osmId)
+      ) {
+        continue;
+      }
       this.landmarkLightAnchors.push({
         x: b.centroidLocal.x,
         y: 4.8,
@@ -108,6 +145,7 @@ export class HeritageShowcaseRenderer {
 
     for (const lu of dataset.landUse) {
       if (!landmarksResult.handledLandUseOsmIds.has(lu.osmId)) continue;
+      if (lu.osmId === 'way/681523987') continue;
       this.landmarkLightAnchors.push({
         x: lu.centroidLocal.x,
         y: 5.5,
@@ -146,8 +184,59 @@ export class HeritageShowcaseRenderer {
     };
   }
 
+  public getEmpressInteractiveRig(): EmpressMarketInteractiveRig | null {
+    return this.empressInteractiveRig;
+  }
+
+  public getStPatricksCompoundRig(): StPatricksCompoundInteractiveRig | null {
+    return this.stPatricksCompoundRig;
+  }
+
+  public getChristTheKingRig(): ChristTheKingInteractiveRig | null {
+    return this.christTheKingRig;
+  }
+
+  public getStPatricksCathedralRig(): StPatricksPortalDoorsInteractiveRig | null {
+    return this.stPatricksCathedralRig;
+  }
+
+  public getStPatricksParishRig(): StPatricksParishInteractiveRig | null {
+    return this.stPatricksParishRig;
+  }
+
+  private lastElapsedSeconds: number | null = null;
+
   public update(elapsedSeconds: number, nightFactor: number = 0): void {
+    const dt =
+      this.lastElapsedSeconds !== null
+        ? Math.min(0.1, Math.max(0, elapsedSeconds - this.lastElapsedSeconds))
+        : 0.016;
+    this.lastElapsedSeconds = elapsedSeconds;
     this.materials.setNightFactor(nightFactor);
+    this.empressInteractiveRig?.lanternSwitch.updateNight(nightFactor);
+    if (this.empressInteractiveRig) {
+      for (const wingElec of this.empressInteractiveRig.wingElectricals) {
+        wingElec.update(dt, nightFactor);
+      }
+    }
+    for (let i = 0; i < this.nightFactorCallbacks.length; i++) {
+      this.nightFactorCallbacks[i](nightFactor);
+    }
+    for (let i = 0; i < this.animators.length; i++) {
+      this.animators[i](elapsedSeconds, nightFactor);
+    }
+    if (this.stPatricksCompoundRig) {
+      this.stPatricksCompoundRig.updateCandles(elapsedSeconds, nightFactor);
+    }
+    if (this.christTheKingRig) {
+      this.christTheKingRig.update(nightFactor);
+    }
+    if (this.stPatricksCathedralRig) {
+      this.stPatricksCathedralRig.update(nightFactor, elapsedSeconds, dt);
+    }
+    if (this.stPatricksParishRig) {
+      this.stPatricksParishRig.update(nightFactor);
+    }
     if (this.clockHands.length === 0) return;
     // Authentic Pakistan Standard Time (UTC+5) + continuous second progression
     const pktNowMs = Date.now() + 5 * 3600_000 + Math.floor(elapsedSeconds * 1000) * 0;
@@ -175,12 +264,22 @@ export class HeritageShowcaseRenderer {
     for (const geo of this.ownedGeometries) {
       geo.dispose();
     }
+    for (const mat of this.ownedMaterials) {
+      mat.dispose();
+    }
     this.ownedGeometries.length = 0;
+    this.ownedMaterials.length = 0;
     this.clockHands.length = 0;
+    this.animators.length = 0;
+    this.nightFactorCallbacks.length = 0;
     this.landmarkIds = [];
     this.handledBuildingIds.clear();
     this.handledLandUseIds.clear();
     this.landmarkLightAnchors = [];
+    this.empressInteractiveRig = null;
+    this.stPatricksCompoundRig = null;
+    this.christTheKingRig = null;
+    this.stPatricksCathedralRig = null;
     this.empressBuilt = false;
   }
 

@@ -507,9 +507,8 @@ class SpacingRegistry {
   }
 }
 
-function isInHeroPlazaZone(px: number, pz: number): boolean {
-  // Empress Market courtyard + landscaped forecourt plaza (built in Stage 3B)
-  return Math.abs(px) < 62 && pz > -30 && pz < 62;
+function isInsideEmpressFallbackBounds(px: number, pz: number): boolean {
+  return px > -66 && px < 35 && pz > -82 && pz < 15;
 }
 
 function addFlatPolygonCap(
@@ -765,6 +764,22 @@ export function solveSaddarStreetProps(
     roadSpecs.set(road.osmId, resolveKarachiRoadSpec(road));
   }
 
+  const baghEEmpressLu = dataset.landUse.find((lu) => lu.osmId === 'way/1056867759');
+  const empressGroundsLu = dataset.landUse.find((lu) => lu.osmId === 'way/681523985');
+  const baghEEmpressRing =
+    baghEEmpressLu && baghEEmpressLu.pointsLocal.length >= 3
+      ? cleanRing(baghEEmpressLu.pointsLocal)
+      : null;
+  const empressGroundsRing =
+    empressGroundsLu && empressGroundsLu.pointsLocal.length >= 3
+      ? cleanRing(empressGroundsLu.pointsLocal)
+      : null;
+  const isInHeroPlazaZone = (px: number, pz: number): boolean => {
+    if (baghEEmpressRing && pointInRingXZ(px, pz, baghEEmpressRing)) return true;
+    if (empressGroundsRing && pointInRingXZ(px, pz, empressGroundsRing)) return true;
+    return isInsideEmpressFallbackBounds(px, pz);
+  };
+
   const buildingGrid = new BuildingCollisionGrid(dataset.buildings);
   const roadGrid = new RoadCollisionGrid(dataset.roads, roadSpecs);
   const treeSpacing = new SpacingRegistry();
@@ -896,64 +911,67 @@ export function solveSaddarStreetProps(
       addParkCurbPerimeter(parkCurbBuilder, ccw, 0.02, 0.22);
 
       // Scatter organic Neem & Date Palm trees and benches inside park bounds
-      let minX = Infinity;
-      let maxX = -Infinity;
-      let minZ = Infinity;
-      let maxZ = -Infinity;
-      for (const p of ccw) {
-        if (p.x < minX) minX = p.x;
-        if (p.x > maxX) maxX = p.x;
-        if (p.z < minZ) minZ = p.z;
-        if (p.z > maxZ) maxZ = p.z;
-      }
-      const area = Math.abs(signedAreaXZ(ccw));
-      const step = area > 3500 ? 18 : 13;
-      for (let gx = minX + 4; gx <= maxX - 4; gx += step) {
-        for (let gz = minZ + 4; gz <= maxZ - 4; gz += step) {
-          const jx = gx + (hashOsmId(`${lu.osmId}:${gx}`, 7) - 0.5) * 5.0;
-          const jz = gz + (hashOsmId(`${lu.osmId}:${gz}`, 13) - 0.5) * 5.0;
-          if (!pointInRingXZ(jx, jz, ccw)) continue;
-          if (distPointToRingSq(jx, jz, ccw) < 2.5 * 2.5) continue;
-          if (buildingGrid.isNearOrInside(jx, jz, 1.8)) continue;
-          if (roadGrid.isOnAsphalt(jx, jz, 1.2)) continue;
-          if (!treeSpacing.tryClaim(jx, jz, 12)) continue;
+      // (Bagh-e-Empress way/1056867759 trees & pathways are hand-crafted in EmpressMarketBuilder)
+      if (lu.osmId !== 'way/1056867759') {
+        let minX = Infinity;
+        let maxX = -Infinity;
+        let minZ = Infinity;
+        let maxZ = -Infinity;
+        for (const p of ccw) {
+          if (p.x < minX) minX = p.x;
+          if (p.x > maxX) maxX = p.x;
+          if (p.z < minZ) minZ = p.z;
+          if (p.z > maxZ) maxZ = p.z;
+        }
+        const area = Math.abs(signedAreaXZ(ccw));
+        const step = area > 3500 ? 18 : 13;
+        for (let gx = minX + 4; gx <= maxX - 4; gx += step) {
+          for (let gz = minZ + 4; gz <= maxZ - 4; gz += step) {
+            const jx = gx + (hashOsmId(`${lu.osmId}:${gx}`, 7) - 0.5) * 5.0;
+            const jz = gz + (hashOsmId(`${lu.osmId}:${gz}`, 13) - 0.5) * 5.0;
+            if (!pointInRingXZ(jx, jz, ccw)) continue;
+            if (distPointToRingSq(jx, jz, ccw) < 2.5 * 2.5) continue;
+            if (buildingGrid.isNearOrInside(jx, jz, 1.8)) continue;
+            if (roadGrid.isOnAsphalt(jx, jz, 1.2)) continue;
+            if (!treeSpacing.tryClaim(jx, jz, 12)) continue;
 
-          const yaw = hashOsmId(`${lu.osmId}:${gx}:${gz}`, 29) * Math.PI * 2;
-          const th = hashOsmId(`${lu.osmId}:${gx}:${gz}`, 53);
-          if (th > 0.72) {
-            datePalms.push({ x: jx, y: 0.04, z: jz, yaw, scale: 0.88 + th * 0.24 });
-          } else {
-            neemTrees.push({ x: jx, y: 0.04, z: jz, yaw, scale: 0.85 + th * 0.3 });
+            const yaw = hashOsmId(`${lu.osmId}:${gx}:${gz}`, 29) * Math.PI * 2;
+            const th = hashOsmId(`${lu.osmId}:${gx}:${gz}`, 53);
+            if (th > 0.72) {
+              datePalms.push({ x: jx, y: 0.04, z: jz, yaw, scale: 0.88 + th * 0.24 });
+            } else {
+              neemTrees.push({ x: jx, y: 0.04, z: jz, yaw, scale: 0.85 + th * 0.3 });
+            }
           }
         }
-      }
 
-      // Park benches near interior edge
-      if (area >= 450 && ccw.length >= 3) {
-        for (let i = 0; i < Math.min(4, ccw.length); i++) {
-          const a = ccw[i];
-          const b = ccw[(i + 1) % ccw.length];
-          const dx = b.x - a.x;
-          const dz = b.z - a.z;
-          const len = Math.hypot(dx, dz);
-          if (len < 12) continue;
-          const nx = -dz / len; // inward for CCW
-          const nz = dx / len;
-          const bx = (a.x + b.x) * 0.5 + nx * 2.2;
-          const bz = (a.z + b.z) * 0.5 + nz * 2.2;
-          if (
-            pointInRingXZ(bx, bz, ccw) &&
-            !buildingGrid.isNearOrInside(bx, bz, 1.0) &&
-            !roadGrid.isOnAsphalt(bx, bz, 0.8) &&
-            furnitureSpacing.tryClaim(bx, bz, 9)
-          ) {
-            parkBenches.push({
-              x: bx,
-              y: 0.045,
-              z: bz,
-              yaw: Math.atan2(nx, nz),
-              scale: 1,
-            });
+        // Park benches near interior edge
+        if (area >= 450 && ccw.length >= 3) {
+          for (let i = 0; i < Math.min(4, ccw.length); i++) {
+            const a = ccw[i];
+            const b = ccw[(i + 1) % ccw.length];
+            const dx = b.x - a.x;
+            const dz = b.z - a.z;
+            const len = Math.hypot(dx, dz);
+            if (len < 12) continue;
+            const nx = -dz / len; // inward for CCW
+            const nz = dx / len;
+            const bx = (a.x + b.x) * 0.5 + nx * 2.2;
+            const bz = (a.z + b.z) * 0.5 + nz * 2.2;
+            if (
+              pointInRingXZ(bx, bz, ccw) &&
+              !buildingGrid.isNearOrInside(bx, bz, 1.0) &&
+              !roadGrid.isOnAsphalt(bx, bz, 0.8) &&
+              furnitureSpacing.tryClaim(bx, bz, 9)
+            ) {
+              parkBenches.push({
+                x: bx,
+                y: 0.045,
+                z: bz,
+                yaw: Math.atan2(nx, nz),
+                scale: 1,
+              });
+            }
           }
         }
       }

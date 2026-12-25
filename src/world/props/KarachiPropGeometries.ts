@@ -97,46 +97,101 @@ export function createDatePalmTrunkGeometry(): THREE.BufferGeometry {
 export function createDatePalmCrownGeometry(): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = [];
   const crownX = 0.45;
-  const crownY = 7.1;
+  const crownY = 7.12;
 
-  // Inner heart cluster
+  // Tapered fibrous palm heart & dry petiole skirt collar
   parts.push(
-    bakePart(new THREE.DodecahedronGeometry(0.45, 0), 0.28, 0.42, 0.2, crownX, crownY, 0),
+    bakePart(new THREE.CylinderGeometry(0.24, 0.34, 0.58, 7), 0.38, 0.31, 0.21, crownX, crownY - 0.16, 0),
+  );
+  parts.push(
+    bakePart(new THREE.DodecahedronGeometry(0.32, 0), 0.24, 0.4, 0.17, crownX, crownY + 0.15, 0),
   );
 
-  const frondCount = 10;
-  for (let i = 0; i < frondCount; i++) {
-    const ang = (i / frondCount) * Math.PI * 2;
-    const droop = i % 2 === 0 ? 0.36 : 0.14;
-    const frondLen = i % 2 === 0 ? 2.55 : 2.15;
+  const buildCurvedPinnateFrond = (
+    ang: number,
+    frondLen: number,
+    lift: number,
+    droop: number,
+    brightnessShift: number,
+  ) => {
+    const segs = 4;
+    const leafletsPerSeg = 2;
+    const frondParts: THREE.BufferGeometry[] = [];
+    const evalCurve = (t: number) => ({
+      z: t * frondLen,
+      y: Math.sin(t * Math.PI * 0.85) * lift - t * t * droop,
+    });
 
-    const frondGeo = new THREE.BoxGeometry(0.46, 0.07, frondLen);
-    // Shift so base starts at origin and extends +Z
-    frondGeo.translate(0, 0, frondLen * 0.52);
-    // Arch frond gracefully downward at tip
-    const pos = frondGeo.getAttribute('position');
-    for (let v = 0; v < pos.count; v++) {
-      const z = pos.getZ(v);
-      const t = z / frondLen;
-      pos.setY(v, pos.getY(v) + Math.sin(t * Math.PI) * 0.42 - t * t * (0.55 + droop));
+    for (let s = 0; s < segs; s++) {
+      const t0 = s / segs;
+      const t1 = (s + 1) / segs;
+      const tm = (t0 + t1) * 0.5;
+      const p0 = evalCurve(t0);
+      const p1 = evalCurve(t1);
+      const dy = p1.y - p0.y;
+      const dz = p1.z - p0.z;
+      const segLen = Math.hypot(dz, dy);
+      const pitch = -Math.atan2(dy, dz);
+      const rachisW = 0.068 - t0 * 0.036;
+
+      // Central arched petiole / rachis rib
+      frondParts.push(
+        bakePart(
+          new THREE.BoxGeometry(rachisW, rachisW * 0.78, segLen + 0.04),
+          0.31 + brightnessShift * 0.3,
+          0.46 + brightnessShift * 0.4,
+          0.2,
+          0,
+          (p0.y + p1.y) * 0.5,
+          (p0.z + p1.z) * 0.5,
+          pitch,
+          0,
+          0,
+        ),
+      );
+
+      // Angled V-folded pinnate leaflet blades radiating off both sides of the curved spine
+      for (let l = 0; l < leafletsPerSeg; l++) {
+        const tl = t0 + ((l + 0.5) / leafletsPerSeg) * (t1 - t0);
+        const pl = evalCurve(tl);
+        const taper = Math.sin(Math.min(1, tl * 1.05) * Math.PI * 0.92);
+        const bladeLen = (0.36 + taper * 0.44) * (frondLen / 2.65);
+        const bladeW = 0.065 + taper * 0.035;
+
+        for (const side of [-1, 1]) {
+          frondParts.push(
+            bakePart(
+              new THREE.BoxGeometry(bladeLen, 0.022, bladeW),
+              0.22 + brightnessShift * 0.45 + tl * 0.05,
+              0.44 + brightnessShift + tl * 0.07,
+              0.17 + brightnessShift * 0.25,
+              side * (bladeLen * 0.44),
+              pl.y - 0.05 - taper * 0.04,
+              pl.z + 0.08,
+              0.12,
+              side * -0.44,
+              side * -0.34,
+            ),
+          );
+        }
+      }
     }
-    frondGeo.computeVertexNormals();
 
-    const gShift = i % 3 === 0 ? 0.05 : 0;
-    parts.push(
-      bakePart(
-        frondGeo,
-        0.24 + gShift * 0.4,
-        0.44 + gShift,
-        0.19,
-        crownX,
-        crownY + 0.1,
-        0,
-        -droop * 0.2,
-        ang,
-        0,
-      ),
-    );
+    const mergedFrond = mergeBakedParts(frondParts);
+    mergedFrond.rotateY(ang);
+    mergedFrond.translate(crownX, crownY + 0.08, 0);
+    parts.push(mergedFrond);
+  };
+
+  // 3 natural frond tiers: 7 outer drooping fronds, 7 mid arching fronds, 4 upright inner shoots
+  for (let i = 0; i < 7; i++) {
+    buildCurvedPinnateFrond((i / 7) * Math.PI * 2 + 0.14, 2.72, 0.46, 1.32, (i % 2) * 0.04 - 0.02);
+  }
+  for (let i = 0; i < 7; i++) {
+    buildCurvedPinnateFrond((i / 7) * Math.PI * 2 + 0.56, 2.42, 0.78, 0.92, (i % 3) * 0.035);
+  }
+  for (let i = 0; i < 4; i++) {
+    buildCurvedPinnateFrond((i / 4) * Math.PI * 2 + 0.35, 1.78, 1.08, 0.42, 0.06);
   }
 
   return mergeBakedParts(parts);

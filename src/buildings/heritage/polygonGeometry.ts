@@ -249,6 +249,7 @@ export function createPointedArchArcadeWallGeometry(
     archWidthRatio?: number;
     archSpringY?: number;
     archApexY?: number;
+    minPierWidth?: number;
     uvScale?: number;
   } = {},
 ): THREE.BufferGeometry {
@@ -262,7 +263,8 @@ export function createPointedArchArcadeWallGeometry(
 
   const count = Math.max(1, bayCount);
   const bayWidth = length / count;
-  const archW = Math.min(bayWidth * (options.archWidthRatio ?? 0.62), bayWidth - 0.55);
+  const minPier = options.minPierWidth ?? 0.55;
+  const archW = Math.min(bayWidth * (options.archWidthRatio ?? 0.62), bayWidth - minPier);
   const halfArchW = archW * 0.5;
   const springY = Math.min(height * 0.65, options.archSpringY ?? height * 0.44);
   const apexY = Math.min(height - 0.55, options.archApexY ?? height * 0.78);
@@ -488,6 +490,208 @@ export function createForkedNeemTrunkGeometry(): THREE.BufferGeometry {
   limbB.dispose();
   limbC.dispose();
   return merged ?? new THREE.CylinderGeometry(0.22, 0.38, 3.6, 7);
+}
+
+/**
+ * Builds an extruded facade wall pierced by a tripartite Venetian-Gothic pointed window trio
+ * (taller central pointed bay flanked by two lower pointed bays above a solid lower masonry sill).
+ */
+export function createTripartiteGothicWallGeometry(
+  width: number,
+  height: number,
+  thickness: number,
+  options: {
+    sillY?: number;
+    sideWidth?: number;
+    centerWidth?: number;
+    sideOffset?: number;
+    sideSpringY?: number;
+    sideApexY?: number;
+    centerSpringY?: number;
+    centerApexY?: number;
+    uvScale?: number;
+  } = {},
+): THREE.BufferGeometry {
+  const hw = width * 0.5;
+  const shape = new THREE.Shape();
+  shape.moveTo(-hw, 0);
+  shape.lineTo(hw, 0);
+  shape.lineTo(hw, height);
+  shape.lineTo(-hw, height);
+  shape.closePath();
+
+  const sillY = options.sillY ?? 1.48;
+  const sideW = options.sideWidth ?? 1.38;
+  const centerW = options.centerWidth ?? 1.84;
+  const sideOffset = options.sideOffset ?? 2.24;
+  const bays = [
+    {
+      cx: -sideOffset,
+      w: sideW,
+      springY: options.sideSpringY ?? 3.55,
+      apexY: options.sideApexY ?? 5.65,
+    },
+    {
+      cx: 0,
+      w: centerW,
+      springY: options.centerSpringY ?? 4.05,
+      apexY: options.centerApexY ?? 6.85,
+    },
+    {
+      cx: sideOffset,
+      w: sideW,
+      springY: options.sideSpringY ?? 3.55,
+      apexY: options.sideApexY ?? 5.65,
+    },
+  ];
+
+  for (const b of bays) {
+    const hbw = b.w * 0.5;
+    const hole = new THREE.Path();
+    hole.moveTo(b.cx - hbw, sillY);
+    hole.lineTo(b.cx - hbw, b.springY);
+    hole.quadraticCurveTo(b.cx - hbw * 0.8, b.apexY * 0.94, b.cx, b.apexY);
+    hole.quadraticCurveTo(b.cx + hbw * 0.8, b.apexY * 0.94, b.cx + hbw, b.springY);
+    hole.lineTo(b.cx + hbw, sillY);
+    hole.closePath();
+    shape.holes.push(hole);
+  }
+
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth: thickness,
+    bevelEnabled: false,
+    curveSegments: 7,
+  });
+  geo.translate(0, 0, -thickness * 0.5);
+
+  const uvScale = options.uvScale ?? 0.24;
+  const pos = geo.getAttribute('position');
+  const norm = geo.getAttribute('normal');
+  const uv = geo.getAttribute('uv');
+  if (pos && norm && uv) {
+    for (let i = 0; i < pos.count; i++) {
+      const horiz = Math.abs(norm.getX(i)) > 0.7 ? pos.getZ(i) : pos.getX(i);
+      uv.setXY(i, horiz * uvScale, pos.getY(i) * uvScale);
+    }
+    uv.needsUpdate = true;
+  }
+  geo.computeBoundingSphere();
+  return geo;
+}
+
+/**
+ * Builds a 4-sided truncated hipped pyramid roof (`baseWidth × baseDepth` at `y = 0`
+ * sloping evenly to a flat rectangular summit `topWidth × topDepth` at `y = height`)
+ * with slope-aligned UVs so corrugated zinc sheeting runs perpendicular to the eaves.
+ */
+export function createTruncatedHippedRoofGeometry(
+  baseWidth: number,
+  topWidth: number,
+  height: number,
+  uvScale: number = 0.3,
+  baseDepth: number = baseWidth,
+  topDepth: number = topWidth,
+): THREE.BufferGeometry {
+  const hbw = baseWidth * 0.5;
+  const hbd = baseDepth * 0.5;
+  const htw = topWidth * 0.5;
+  const htd = topDepth * 0.5;
+
+  const b = [
+    [-hbw, 0, hbd],
+    [hbw, 0, hbd],
+    [hbw, 0, -hbd],
+    [-hbw, 0, -hbd],
+  ];
+  const t = [
+    [-htw, height, htd],
+    [htw, height, htd],
+    [htw, height, -htd],
+    [-htw, height, -htd],
+  ];
+
+  const slopeH = Math.hypot((baseWidth - topWidth) * 0.5, height);
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const pushSlopeTri = (
+    v0: number[],
+    v1: number[],
+    v2: number[],
+    u0: number,
+    w0: number,
+    u1: number,
+    w1: number,
+    u2: number,
+    w2: number,
+  ) => {
+    positions.push(v0[0], v0[1], v0[2], v1[0], v1[1], v1[2], v2[0], v2[1], v2[2]);
+    uvs.push(u0 * uvScale, w0 * uvScale, u1 * uvScale, w1 * uvScale, u2 * uvScale, w2 * uvScale);
+  };
+
+  const baseSpan = [baseWidth, baseDepth, baseWidth, baseDepth];
+  const topSpan = [topWidth, topDepth, topWidth, topDepth];
+  for (let i = 0; i < 4; i++) {
+    const next = (i + 1) % 4;
+    const hb = baseSpan[i] * 0.5;
+    const ht = topSpan[i] * 0.5;
+    pushSlopeTri(b[i], b[next], t[next], -hb, 0, hb, 0, ht, slopeH);
+    pushSlopeTri(b[i], t[next], t[i], -hb, 0, ht, slopeH, -ht, slopeH);
+  }
+
+  // Flat summit roof deck & underside closure
+  pushSlopeTri(t[0], t[1], t[2], -htw, -htd, htw, -htd, htw, htd);
+  pushSlopeTri(t[0], t[2], t[3], -htw, -htd, htw, htd, -htw, htd);
+  pushSlopeTri(b[0], b[2], b[1], -hbw, -hbd, hbw, hbd, hbw, -hbd);
+  pushSlopeTri(b[0], b[3], b[2], -hbw, -hbd, -hbw, hbd, hbw, hbd);
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.computeVertexNormals();
+  geo.computeBoundingSphere();
+  return geo;
+}
+
+/**
+ * Merges a repeating row of stone machicolation/modillion corbel brackets and arched lintels
+ * along `X ∈ [-spanWidth/2 .. +spanWidth/2]`, `Y ∈ [0 .. height]`, `Z ∈ [-depth/2 .. +depth/2]`
+ * into a single clean draw call per facade.
+ */
+export function createMachicolatedFriezeGeometry(
+  spanWidth: number,
+  archCount: number,
+  height: number,
+  depth: number,
+  uvScale: number = 0.24,
+  options: {
+    corbelWidth?: number;
+    archBandHeight?: number;
+  } = {},
+): THREE.BufferGeometry {
+  const count = Math.max(1, archCount);
+  const step = spanWidth / count;
+  const corbelW = Math.min(step * 0.44, options.corbelWidth ?? 0.34);
+  const archH = Math.min(height * 0.45, options.archBandHeight ?? height * 0.34);
+  const parts: THREE.BufferGeometry[] = [];
+
+  for (let i = 0; i <= count; i++) {
+    const x = -spanWidth * 0.5 + i * step;
+    const c = createBoxGeometryWorldUV(corbelW, height, depth, uvScale);
+    c.translate(x, height * 0.5, 0);
+    parts.push(ensureNonIndexedGeo(c));
+    c.dispose();
+
+    if (i < count) {
+      const cap = createBoxGeometryWorldUV(Math.max(0.1, step - corbelW * 0.45), archH, depth, uvScale);
+      cap.translate(x + step * 0.5, height - archH * 0.5, 0);
+      parts.push(ensureNonIndexedGeo(cap));
+      cap.dispose();
+    }
+  }
+
+  const merged = mergeGeometries(parts, false);
+  for (const p of parts) p.dispose();
+  return merged ?? createBoxGeometryWorldUV(spanWidth, height, depth, uvScale);
 }
 
 

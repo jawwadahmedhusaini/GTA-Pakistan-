@@ -10,6 +10,13 @@ export type KarachiBuildingCategory =
   | 'commercial_office'
   | 'market'
   | 'mosque'
+  | 'church'
+  | 'synagogue'
+  | 'hindu_temple'
+  | 'buddhist_temple'
+  | 'gurdwara'
+  | 'fire_temple'
+  | 'place_of_worship'
   | 'school'
   | 'residential_house'
   | 'warehouse';

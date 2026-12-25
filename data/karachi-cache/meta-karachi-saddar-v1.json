@@ -1,0 +1,26 @@
+{
+  "districtId": "karachi-saddar-v1",
+  "status": "ready",
+  "sourceKind": "overpass",
+  "format": "overpass-json",
+  "bboxWgs84": {
+    "south": 24.8532,
+    "west": 67.0198,
+    "north": 24.8712,
+    "east": 67.0396
+  },
+  "acquiredAt": "2026-12-12T21:39:45.426Z",
+  "elementCount": 22204,
+  "byteSize": 2782616,
+  "endpointUsed": "https://overpass-api.de/api/interpreter",
+  "filename": "raw-karachi-saddar-v1.json",
+  "lastError": null,
+  "processedAt": "2026-12-12T21:39:45.325Z",
+  "qualitySummary": {
+    "totalRawElements": 22204,
+    "totalRoads": 703,
+    "totalBuildings": 2721,
+    "totalLandUse": 131,
+    "totalLandmarks": 1935
+  }
+}

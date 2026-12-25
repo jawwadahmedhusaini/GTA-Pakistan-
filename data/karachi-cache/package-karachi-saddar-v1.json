@@ -1,6 +1,6 @@
 {
   "packageVersion": "1.0.0",
-  "generatedAt": "2026-12-12T09:23:34.841Z",
+  "generatedAt": "2026-12-20T15:48:42.338Z",
   "districtId": "karachi-saddar-v1",
   "districtLabel": "Saddar · Empress Market & M.A. Jinnah Road",
   "crs": "EPSG:32642",
@@ -29,8 +29,8 @@
     "format": "overpass-json",
     "endpointUsed": "https://overpass-api.de/api/interpreter",
     "rawFilename": "raw-karachi-saddar-v1.json",
-    "acquiredAt": "2026-12-12T09:23:05.463Z",
-    "processedAt": "2026-12-12T09:23:05.396Z",
+    "acquiredAt": "2026-12-12T21:39:45.426Z",
+    "processedAt": "2026-12-12T21:39:45.325Z",
     "schemaVersion": 3
   },
   "artifacts": [
@@ -38,25 +38,25 @@
       "role": "raw_source",
       "filename": "raw-karachi-saddar-v1.json",
       "byteSize": 2782616,
-      "sha256": "2789658fb33e300b2508f7f692fcf8773c12511af04a2222c318c1b1546db79f"
+      "sha256": "e7631b692be185d43fde540a31f7a866bd041cb51a055e83a1f690a40af0f470"
     },
     {
       "role": "processed_dataset",
       "filename": "processed-karachi-saddar-v1.json",
       "byteSize": 3156120,
-      "sha256": "f63def813e50996dd6e25b28f595d84a2d869659c98ccd4ab5159a8a8ad50005"
+      "sha256": "c0de25c766f7f0635b685cd7894efb480ae429c78aa80cb8a502cead499bff3e"
     },
     {
       "role": "quality_report",
       "filename": "quality-karachi-saddar-v1.json",
       "byteSize": 79818,
-      "sha256": "913e3fd84fa41834642bb962a32193b21144b2e6b97261fa4f598970bc2b9971"
+      "sha256": "954795c18c56dc5ab76433d4dacaf92de9b81f1e75e7783b29dcf3bee3e8d14c"
     },
     {
       "role": "source_metadata",
       "filename": "meta-karachi-saddar-v1.json",
       "byteSize": 648,
-      "sha256": "bd127ed390314c657c20d9e0aec43b59ea00e4229d865765ccea1484e28d7062"
+      "sha256": "84d0abc08f26b829649a5b3e6bb9fa028afcd7a8493b1739f9f13d6bdc1ca96c"
     }
   ],
   "rawElements": {
@@ -75,16 +75,24 @@
     "buildingsDroppedOutside": 10,
     "reconciliation": {
       "geometryInvalidExcluded": 1,
-      "heroLandmarkExcluded": 14,
+      "heroLandmarkExcluded": 22,
       "heroLandmarkPresentIds": [
         "way/58734564",
         "way/105972903",
         "way/354298947",
         "way/526498276",
+        "way/531453833",
+        "way/531453834",
+        "way/531453836",
+        "way/531453841",
+        "way/531453843",
         "way/681523986",
         "way/681523988",
         "way/693168855",
         "way/724176557",
+        "way/724440493",
+        "way/724440498",
+        "way/724440499",
         "way/737451254",
         "way/757521078",
         "way/782313857",
@@ -102,7 +110,7 @@
         "way/782510860"
       ],
       "skippedOutOfPlayableBoundsCount": 0,
-      "urbanFabricClassified": 2704,
+      "urbanFabricClassified": 2696,
       "summedTotal": 2721,
       "reconciled": true
     },
@@ -111,31 +119,31 @@
         "historic_saddar_commercial": 271,
         "colonial_era_commercial": 94,
         "traditional_mixed_use": 589,
-        "residential_walkup": 771,
+        "residential_walkup": 766,
         "karachi_midrise_apartment": 286,
         "modern_commercial_plaza": 83,
         "market_shopping_building": 108,
-        "civic_institutional": 26,
-        "workshop_industrial": 449,
-        "neighborhood_mosque": 27
+        "civic_institutional": 25,
+        "workshop_industrial": 448,
+        "neighborhood_mosque": 26
       },
-      "sum": 2704,
+      "sum": 2696,
       "reconciled": true
     },
     "heights": {
       "urbanFabric": {
         "osmHeightTag": 0,
-        "osmLevelsTag": 163,
-        "verifiedSubtotal": 163,
-        "estimatedOrMissing": 2541,
-        "total": 2704
+        "osmLevelsTag": 158,
+        "verifiedSubtotal": 158,
+        "estimatedOrMissing": 2538,
+        "total": 2696
       },
       "heroLandmarks": {
         "osmHeightTag": 0,
-        "osmLevelsTag": 5,
-        "verifiedSubtotal": 5,
-        "estimatedOrMissing": 9,
-        "total": 14,
+        "osmLevelsTag": 10,
+        "verifiedSubtotal": 10,
+        "estimatedOrMissing": 12,
+        "total": 22,
         "heroDetails": [
           {
             "osmId": "way/58734564",
@@ -161,6 +169,41 @@
           {
             "osmId": "way/526498276",
             "label": "State Life Building",
+            "heightSource": "osm_levels",
+            "heightMeters": null,
+            "levels": 2
+          },
+          {
+            "osmId": "way/531453833",
+            "label": "St. Patrick's Parish Rectory",
+            "heightSource": "osm_levels",
+            "heightMeters": null,
+            "levels": 2
+          },
+          {
+            "osmId": "way/531453834",
+            "label": "St. Patrick's Cathedral Pastoral Hall",
+            "heightSource": "osm_levels",
+            "heightMeters": null,
+            "levels": 2
+          },
+          {
+            "osmId": "way/531453836",
+            "label": "Saint Joseph's Convent School East Wing",
+            "heightSource": "osm_levels",
+            "heightMeters": null,
+            "levels": 2
+          },
+          {
+            "osmId": "way/531453841",
+            "label": "Saint Joseph's Convent School",
+            "heightSource": "osm_levels",
+            "heightMeters": null,
+            "levels": 3
+          },
+          {
+            "osmId": "way/531453843",
+            "label": "St. Patrick's Courtyard Parish Pavilion West",
             "heightSource": "osm_levels",
             "heightMeters": null,
             "levels": 2
@@ -194,8 +237,29 @@
             "levels": null
           },
           {
+            "osmId": "way/724440493",
+            "label": "St. Patrick's Gatehouse & Parish Office",
+            "heightSource": "hero_estimated",
+            "heightMeters": null,
+            "levels": null
+          },
+          {
+            "osmId": "way/724440498",
+            "label": "St. Patrick's Courtyard Parish Pavilion Center",
+            "heightSource": "hero_estimated",
+            "heightMeters": null,
+            "levels": null
+          },
+          {
+            "osmId": "way/724440499",
+            "label": "St. Patrick's Courtyard Parish Pavilion East",
+            "heightSource": "hero_estimated",
+            "heightMeters": null,
+            "levels": null
+          },
+          {
             "osmId": "way/737451254",
-            "label": "Jahangir Park Reading Pavilion",
+            "label": "Unnamed Park Building (way/737451254 — Provisional)",
             "heightSource": "hero_estimated",
             "heightMeters": null,
             "levels": null

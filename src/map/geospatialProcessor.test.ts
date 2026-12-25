@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { processGeospatialSource } from './geospatialProcessor';
+import { classifyWorshipTags } from './buildingCategoryClassifier';
+import { classifyBuildingCategory, processGeospatialSource } from './geospatialProcessor';
 
 test('processGeospatialSource parses Overpass JSON, projects to UTM 42N, and audits gaps honestly', () => {
   const sampleOverpass = JSON.stringify({
@@ -366,5 +367,131 @@ test('cached Karachi Saddar dataset strictly clips all processed geometry inside
   assert.ok((ds.qualityReport.clipping?.roadsClipped ?? 0) > 50);
   assert.ok((ds.qualityReport.clipping?.buildingsClipped ?? 0) > 50);
   assert.ok((ds.qualityReport.clipping?.buildingsDroppedOutside ?? 0) >= 10);
+
+  // SP-11: cached Saddar dataset normalizes categories from actual OSM tags on load
+  const stPatricks = ds.buildings.find((b) => b.osmId === 'way/681523986');
+  assert.ok(stPatricks, "St. Patrick's Cathedral must exist in Saddar dataset");
+  assert.equal(stPatricks.category, 'church');
+
+  const stAndrews = ds.buildings.find((b) => b.osmId === 'way/782313857');
+  assert.ok(stAndrews);
+  assert.equal(stAndrews.category, 'church');
+
+  const hanumanTemple = ds.buildings.find((b) => b.osmId === 'way/758462817');
+  assert.ok(hanumanTemple);
+  assert.equal(hanumanTemple.category, 'hindu_temple');
+
+  const parsiFireTemple = ds.buildings.find((b) => b.osmId === 'way/693168855');
+  assert.ok(parsiFireTemple);
+  assert.equal(parsiFireTemple.category, 'place_of_worship');
+
+  const khizraMosque = ds.buildings.find((b) => b.osmId === 'way/681000723');
+  assert.ok(khizraMosque);
+  assert.equal(khizraMosque.category, 'mosque');
 });
 
+test('classifyBuildingCategory applies religion-aware worship precedence and never defaults unknown worship to mosque', () => {
+  // 1-6: Explicit religions
+  assert.equal(
+    classifyBuildingCategory({ amenity: 'place_of_worship', religion: 'christian', building: 'yes' }),
+    'church',
+  );
+  assert.equal(
+    classifyBuildingCategory({ amenity: 'place_of_worship', religion: 'muslim', building: 'yes' }),
+    'mosque',
+  );
+  assert.equal(
+    classifyBuildingCategory({ amenity: 'place_of_worship', religion: 'jewish', building: 'yes' }),
+    'synagogue',
+  );
+  assert.equal(
+    classifyBuildingCategory({ amenity: 'place_of_worship', religion: 'hindu', building: 'yes' }),
+    'hindu_temple',
+  );
+  assert.equal(
+    classifyBuildingCategory({ amenity: 'place_of_worship', religion: 'buddhist', building: 'yes' }),
+    'buddhist_temple',
+  );
+  assert.equal(
+    classifyBuildingCategory({ amenity: 'place_of_worship', religion: 'sikh', building: 'yes' }),
+    'gurdwara',
+  );
+
+  // 7-8: Missing or unrecognized religion -> generic place_of_worship, never mosque
+  assert.equal(
+    classifyBuildingCategory({ amenity: 'place_of_worship', building: 'yes' }),
+    'place_of_worship',
+  );
+  assert.equal(
+    classifyBuildingCategory({ amenity: 'place_of_worship', religion: 'unrecognized_faith', building: 'yes' }),
+    'place_of_worship',
+  );
+
+  // 9: building=church combined with amenity=place_of_worship -> church
+  assert.equal(
+    classifyBuildingCategory({ amenity: 'place_of_worship', building: 'church' }),
+    'church',
+  );
+  // Supporting denomination when religion omitted
+  assert.equal(
+    classifyBuildingCategory({ amenity: 'place_of_worship', building: 'yes', denomination: 'roman_catholic' }),
+    'church',
+  );
+
+  // 10: Conflicting tags resolve deterministically (explicit religion wins over building/denomination)
+  const churchOnMosque = classifyWorshipTags({
+    amenity: 'place_of_worship',
+    religion: 'christian',
+    building: 'mosque',
+  });
+  assert.equal(churchOnMosque.category, 'church');
+  assert.equal(churchOnMosque.hasConflictingTags, true);
+
+  const mosqueOnChurch = classifyWorshipTags({
+    amenity: 'place_of_worship',
+    religion: 'muslim',
+    building: 'church',
+  });
+  assert.equal(mosqueOnChurch.category, 'mosque');
+  assert.equal(mosqueOnChurch.hasConflictingTags, true);
+
+  const denomConflict = classifyWorshipTags({
+    amenity: 'place_of_worship',
+    religion: 'christian',
+    denomination: 'sunni',
+  });
+  assert.equal(denomConflict.category, 'church');
+  assert.equal(denomConflict.hasConflictingTags, true);
+
+  // 11: Ordinary non-religious building categories remain unchanged (even with name or school religion hints)
+  assert.equal(classifyBuildingCategory({ building: 'commercial' }), 'commercial');
+  assert.equal(classifyBuildingCategory({ building: 'apartments' }), 'modern_apartment');
+  assert.equal(classifyBuildingCategory({ building: 'house' }), 'residential_house');
+  assert.equal(classifyBuildingCategory({ amenity: 'school', religion: 'christian', building: 'yes' }), 'school');
+  assert.equal(classifyBuildingCategory({ building: 'warehouse' }), 'warehouse');
+  assert.equal(classifyBuildingCategory({ building: 'yes', name: 'Dawoodi Masjid Building' }), 'unspecified_building');
+
+  // St. Patrick's Cathedral real OSM tags via full Overpass processor
+  const stPatricksOverpass = JSON.stringify({
+    elements: [
+      { type: 'node', id: 1, lat: 24.8615, lon: 67.0345 },
+      { type: 'node', id: 2, lat: 24.8615, lon: 67.0351 },
+      { type: 'node', id: 3, lat: 24.8620, lon: 67.0351 },
+      { type: 'node', id: 4, lat: 24.8620, lon: 67.0345 },
+      {
+        type: 'way',
+        id: 681523986,
+        nodes: [1, 2, 3, 4, 1],
+        tags: {
+          amenity: 'place_of_worship',
+          building: 'yes',
+          name: "St. Patrick's Cathedral",
+          religion: 'christian',
+        },
+      },
+    ],
+  });
+  const processed = processGeospatialSource(stPatricksOverpass, 'overpass-json');
+  assert.equal(processed.buildings.length, 1);
+  assert.equal(processed.buildings[0].category, 'church');
+});

@@ -11,7 +11,7 @@ export interface HeroLandUseSpec {
 
 export const HERO_BUILDING_SPECS: readonly HeroBuildingSpec[] = [
   { osmId: 'relation/9463320', label: 'Empress Market', category: 'heritage_market' },
-  { osmId: 'way/737451254', label: 'Jahangir Park Reading Pavilion', category: 'heritage_pavilion' },
+  { osmId: 'way/737451254', label: 'Jahangir Park Bird Aviary (way/737451254 — Provisional)', category: 'park_aviary_provisional' },
   { osmId: 'way/354298947', label: 'Rainbow Centre', category: 'modern_landmark' },
   { osmId: 'way/724176557', label: 'Gadhially Building', category: 'heritage_commercial' },
   { osmId: 'relation/12343444', label: 'Empress View', category: 'heritage_commercial' },
@@ -20,6 +20,14 @@ export const HERO_BUILDING_SPECS: readonly HeroBuildingSpec[] = [
   { osmId: 'relation/10452456', label: 'KDA Building', category: 'heritage_civic' },
   { osmId: 'way/681523986', label: "St. Patrick's Cathedral", category: 'religious_heritage' },
   { osmId: 'way/681523988', label: 'Monument to Christ the King', category: 'heritage_monument' },
+  { osmId: 'way/531453841', label: "Saint Joseph's Convent School", category: 'heritage_education' },
+  { osmId: 'way/531453836', label: "Saint Joseph's Convent School East Wing", category: 'heritage_education' },
+  { osmId: 'way/531453834', label: "St. Patrick's Cathedral Pastoral Hall", category: 'religious_heritage' },
+  { osmId: 'way/531453833', label: "St. Patrick's Parish Rectory", category: 'religious_heritage' },
+  { osmId: 'way/531453843', label: "St. Patrick's Courtyard Parish Pavilion West", category: 'heritage_education' },
+  { osmId: 'way/724440498', label: "St. Patrick's Courtyard Parish Pavilion Center", category: 'heritage_education' },
+  { osmId: 'way/724440499', label: "St. Patrick's Courtyard Parish Pavilion East", category: 'heritage_education' },
+  { osmId: 'way/724440493', label: "St. Patrick's Gatehouse & Parish Office", category: 'religious_heritage' },
   { osmId: 'way/782313857', label: "Saint Andrew's Church", category: 'religious_heritage' },
   { osmId: 'way/58734564', label: 'Sindh High Court', category: 'heritage_civic' },
   { osmId: 'way/105972903', label: 'Sindh Assembly', category: 'heritage_civic' },

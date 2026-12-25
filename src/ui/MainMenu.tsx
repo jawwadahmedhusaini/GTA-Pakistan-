@@ -11,7 +11,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
   onOpenSettings,
 }) => {
   return (
-    <div className="pointer-events-none fixed inset-0 z-20 flex flex-col justify-between p-8 md:p-14">
+    <div className="pointer-events-none fixed inset-0 z-20 flex flex-col justify-between p-5 sm:p-8 md:p-14">
       {/* Subtle left-side scrim for crisp typography contrast over bright Karachi sky */}
       <div
         className="pointer-events-none fixed inset-y-0 left-0 w-full max-w-2xl"
@@ -32,11 +32,11 @@ export const MainMenu: React.FC<MainMenuProps> = ({
       </div>
 
       {/* Left-third asymmetric title lockup leaving central/right 3D vista unobstructed */}
-      <div className="relative z-10 my-auto flex max-w-md flex-col items-start gap-6">
-        <div className="flex items-center gap-3.5">
+      <div className="relative z-10 my-auto flex max-w-md flex-col items-start gap-5 sm:gap-6">
+        <div className="flex items-center gap-2.5 sm:gap-3.5">
           <svg
             viewBox="0 0 48 48"
-            className="h-12 w-12 shrink-0"
+            className="h-10 w-10 shrink-0 sm:h-12 sm:w-12"
             aria-hidden="true"
           >
             <rect
@@ -57,12 +57,12 @@ export const MainMenu: React.FC<MainMenuProps> = ({
             />
             <path d="M24 7V36M9 36H39" stroke="#C8A97E" strokeWidth="1.5" />
           </svg>
-          <div>
-            <p className="text-xs font-medium tracking-wider text-[#C8A97E]">
+          <div className="min-w-0">
+            <p className="text-[11px] font-medium tracking-wider text-[#C8A97E] sm:text-xs">
               Saddar · M.A. Jinnah Corridor
             </p>
             <h1
-              className="text-5xl font-bold leading-none tracking-tight text-[#E8DFD1] md:text-6xl"
+              className="text-3xl font-bold leading-none tracking-tight text-[#E8DFD1] sm:text-5xl md:text-6xl"
               style={{
                 fontFamily: 'var(--font-display)',
                 textWrap: 'balance',
@@ -71,7 +71,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
               KARACHI
             </h1>
             <p
-              className="text-xl font-semibold tracking-wide text-[#E5A93C]"
+              className="text-base font-semibold tracking-wide text-[#E5A93C] sm:text-xl"
               style={{ fontFamily: 'var(--font-display)' }}
             >
               OPEN WORLD

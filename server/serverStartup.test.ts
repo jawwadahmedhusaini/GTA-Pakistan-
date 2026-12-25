@@ -354,3 +354,166 @@ test('Reproducible npm run dev command starts server, passes readiness, serves r
     await fs.rm(tmpViteCache, { recursive: true, force: true });
   }
 });
+
+test('Production mode auto-builds missing dist and Cloud Run node server.ts binds PORT directly', async () => {
+  const tmpDist = await fs.mkdtemp(path.join(os.tmpdir(), 'karachi-prod-dist-'));
+  const srv = await startKarachiServer({
+    port: 0,
+    host: '127.0.0.1',
+    production: true,
+    enableAutoWarmup: false,
+    distDir: tmpDist,
+  });
+
+  try {
+    const rootRes = await fetch(`${srv.url}/`);
+    assert.equal(rootRes.status, 200);
+    const html = await rootRes.text();
+    assert.match(html, /KARACHI/i);
+
+    const readyRes = await fetch(`${srv.url}/api/ready`);
+    assert.equal(readyRes.status, 200);
+    const readyJson = (await readyRes.json()) as { ready: boolean; staticDistAvailable: boolean };
+    assert.equal(readyJson.ready, true);
+    assert.equal(readyJson.staticDistAvailable, true);
+  } finally {
+    await srv.shutdown();
+    await fs.rm(tmpDist, { recursive: true, force: true });
+  }
+
+  // Also verify direct `node server.ts` under Cloud Run env (K_SERVICE without NGINX_PORT) binds PORT cleanly in production mode
+  const port = await allocateEphemeralPort();
+  const baseUrl = `http://127.0.0.1:${port}`;
+  const cloudRunEnv: NodeJS.ProcessEnv = {
+    ...process.env,
+    PORT: String(port),
+    NODE_ENV: 'development',
+    K_SERVICE: 'ais-pre-karachi-open-world-test',
+  };
+  delete cloudRunEnv.NGINX_PORT;
+  const child = spawn('node', ['server.ts'], {
+    cwd: process.cwd(),
+    detached: true,
+    env: cloudRunEnv,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+
+  let logs = '';
+  child.stdout?.on('data', (chunk) => {
+    logs += chunk.toString();
+  });
+  child.stderr?.on('data', (chunk) => {
+    logs += chunk.toString();
+  });
+
+  const killGroup = (sig: NodeJS.Signals) => {
+    if (child.pid) {
+      try {
+        process.kill(-child.pid, sig);
+      } catch {
+        // Already exited
+      }
+    }
+  };
+
+  try {
+    const health = await pollUntil<{ ok: boolean; mode: string; port: number }>(async () => {
+      const res = await fetch(`${baseUrl}/api/health`);
+      if (!res.ok) return null;
+      return (await res.json()) as { ok: boolean; mode: string; port: number };
+    }, 15000);
+    assert.equal(health.ok, true);
+    assert.equal(health.mode, 'production');
+    assert.equal(health.port, port);
+
+    const rootRes = await fetch(`${baseUrl}/`);
+    assert.equal(rootRes.status, 200);
+
+    const closePromise = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((resolve) => {
+      child.once('close', (code, signal) => resolve({ code, signal }));
+    });
+    killGroup('SIGTERM');
+    const exitResult = await Promise.race([
+      closePromise,
+      new Promise<never>((_, reject) =>
+        setTimeout(() => reject(new Error(`Cloud Run node process failed to exit on SIGTERM. Logs:\n${logs}`)), 8000),
+      ),
+    ]);
+    assert.ok(exitResult.code === 0 || exitResult.signal === 'SIGTERM');
+  } finally {
+    killGroup('SIGKILL');
+    child.stdout?.destroy();
+    child.stderr?.destroy();
+  }
+});
+
+test('Production start mode avoids NGINX_PORT collision by falling back to DEFAULT_APP_PORT', async () => {
+  const nginxPort = await allocateEphemeralPort();
+  const appPort = await allocateEphemeralPort();
+  const baseUrl = `http://127.0.0.1:${appPort}`;
+
+  const env: NodeJS.ProcessEnv = {
+    ...process.env,
+    npm_lifecycle_event: 'start',
+    NODE_ENV: 'production',
+    PORT: String(nginxPort),
+    NGINX_PORT: String(nginxPort),
+    DEFAULT_APP_PORT: String(appPort),
+    K_SERVICE: 'ais-pre-karachi-open-world-proxy-test',
+  };
+
+  const child = spawn('node', ['server.ts'], {
+    cwd: process.cwd(),
+    detached: true,
+    env,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+
+  let logs = '';
+  child.stdout?.on('data', (chunk) => {
+    logs += chunk.toString();
+  });
+  child.stderr?.on('data', (chunk) => {
+    logs += chunk.toString();
+  });
+
+  const killGroup = (sig: NodeJS.Signals) => {
+    if (child.pid) {
+      try {
+        process.kill(-child.pid, sig);
+      } catch {
+        // Already exited
+      }
+    }
+  };
+
+  try {
+    const health = await pollUntil<{ ok: boolean; mode: string; port: number }>(async () => {
+      const res = await fetch(`${baseUrl}/api/health`);
+      if (!res.ok) return null;
+      return (await res.json()) as { ok: boolean; mode: string; port: number };
+    }, 15000);
+    assert.equal(health.ok, true);
+    assert.equal(health.mode, 'production');
+    assert.equal(health.port, appPort, `Expected fallback to DEFAULT_APP_PORT (${appPort}). Logs:\n${logs}`);
+
+    const rootRes = await fetch(`${baseUrl}/`);
+    assert.equal(rootRes.status, 200);
+
+    const closePromise = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((resolve) => {
+      child.once('close', (code, signal) => resolve({ code, signal }));
+    });
+    killGroup('SIGTERM');
+    const exitResult = await Promise.race([
+      closePromise,
+      new Promise<never>((_, reject) =>
+        setTimeout(() => reject(new Error(`Proxied production node process failed to exit on SIGTERM. Logs:\n${logs}`)), 8000),
+      ),
+    ]);
+    assert.ok(exitResult.code === 0 || exitResult.signal === 'SIGTERM');
+  } finally {
+    killGroup('SIGKILL');
+    child.stdout?.destroy();
+    child.stderr?.destroy();
+  }
+});

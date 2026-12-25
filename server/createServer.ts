@@ -1,7 +1,10 @@
 import express, { type Express } from 'express';
+import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import type http from 'node:http';
+import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { SADDAR_MAP_CONFIG } from '../src/config/mapConfig.ts';
 import { MapCacheService } from './mapCacheService.ts';
 
@@ -52,6 +55,7 @@ export interface KarachiServerOptions {
   warmupDelayMs?: number;
   enableAutoWarmup?: boolean;
   distDir?: string;
+  autoBuildMissingDist?: boolean;
   viteCacheDir?: string;
   viteServerFactory?: ViteServerFactory;
 }
@@ -87,6 +91,7 @@ function defaultViteFactory(viteCacheDir?: string): ViteServerFactory {
       ...(resolvedCacheDir ? { cacheDir: resolvedCacheDir } : {}),
       server: {
         middlewareMode: true,
+        allowedHosts: true,
         hmr: disableHmr ? false : undefined,
         ws: disableHmr ? false : undefined,
         watch: disableHmr ? null : undefined,
@@ -104,7 +109,16 @@ export async function startKarachiServer(
   const host = options.host ?? '0.0.0.0';
   const isProduction = options.production ?? process.env.NODE_ENV === 'production';
   const mode: 'development' | 'production' = isProduction ? 'production' : 'development';
-  const distDir = path.resolve(options.distDir ?? path.join(process.cwd(), 'dist'));
+  const moduleRootDist = path.resolve(
+    path.dirname(fileURLToPath(import.meta.url)),
+    '..',
+    'dist',
+  );
+  const cwdDist = path.resolve(process.cwd(), 'dist');
+  const distDir = path.resolve(
+    options.distDir ??
+      (fs.existsSync(path.join(cwdDist, 'index.html')) ? cwdDist : moduleRootDist),
+  );
   const warmupDelayMs = options.warmupDelayMs ?? 1500;
   const enableAutoWarmup = options.enableAutoWarmup ?? true;
 
@@ -119,15 +133,120 @@ export async function startKarachiServer(
   let warmupTimer: ReturnType<typeof setTimeout> | null = null;
   let activeViteServer: MinimalViteDevServer | null = null;
 
+  let activeDistDir = distDir;
+  let productionBuildPromise: Promise<boolean> | null = null;
+  let productionBuildError: string | null = null;
+  let activeBuildChild: ReturnType<typeof execFile> | null = null;
+
+  const shouldAutoBuildDist =
+    isProduction &&
+    (options.autoBuildMissingDist ?? true) &&
+    !fs.existsSync(path.join(activeDistDir, 'index.html'));
+
   const viteStatus: ViteRuntimeStatus = {
-    state: isProduction ? 'disabled_production' : 'initializing',
+    state: isProduction
+      ? shouldAutoBuildDist
+        ? 'initializing'
+        : 'disabled_production'
+      : 'initializing',
     error: null,
     startedAt: startedAtIso,
-    initializedAt: isProduction ? startedAtIso : null,
-    durationMs: isProduction ? 0 : null,
+    initializedAt: isProduction && !shouldAutoBuildDist ? startedAtIso : null,
+    durationMs: isProduction && !shouldAutoBuildDist ? 0 : null,
   };
 
   let viteReadyPromise: Promise<MinimalViteDevServer | null> | null = null;
+
+  if (shouldAutoBuildDist) {
+    const buildStartMs = Date.now();
+    const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+    const viteBin = path.join(projectRoot, 'node_modules', 'vite', 'bin', 'vite.js');
+
+    const runIsolatedViteBuild = (targetDir: string): Promise<void> =>
+      new Promise((resolve, reject) => {
+        if (!fs.existsSync(viteBin)) {
+          reject(new Error(`Vite CLI not found at ${viteBin}; run "npm run build" before deploying.`));
+          return;
+        }
+        const cleanBuildEnv: NodeJS.ProcessEnv = {
+          ...process.env,
+          MALLOC_ARENA_MAX: '2',
+          RAYON_NUM_THREADS: '1',
+          UV_THREADPOOL_SIZE: '1',
+        };
+        delete cleanBuildEnv.NODE_OPTIONS;
+
+        const child = execFile(
+          process.execPath,
+          [
+            '--max-old-space-size=384',
+            viteBin,
+            'build',
+            '--configLoader',
+            'native',
+            '--outDir',
+            targetDir,
+            '--emptyOutDir',
+          ],
+          {
+            cwd: projectRoot,
+            env: cleanBuildEnv,
+            maxBuffer: 4 * 1024 * 1024,
+            timeout: 120000,
+          },
+          (err, _stdout, stderr) => {
+            if (activeBuildChild === child) {
+              activeBuildChild = null;
+            }
+            if (err) {
+              reject(new Error(stderr?.trim() || err.message));
+              return;
+            }
+            resolve();
+          },
+        );
+        activeBuildChild = child;
+      });
+
+    const isWritableFsError = (err: unknown): boolean => {
+      const msg = err instanceof Error ? err.message : String(err);
+      return /\b(EACCES|EPERM|EROFS|EBUSY|ENOTDIR)\b/.test(msg);
+    };
+
+    productionBuildPromise = (async () => {
+      try {
+        try {
+          await runIsolatedViteBuild(activeDistDir);
+        } catch (primaryErr) {
+          if (!isWritableFsError(primaryErr)) {
+            throw primaryErr;
+          }
+          const fallbackDist = path.join(os.tmpdir(), 'karachi-open-world-dist');
+          console.warn(
+            `[Server] Primary dist build failed (${primaryErr instanceof Error ? primaryErr.message : String(primaryErr)}), retrying in ${fallbackDist}`,
+          );
+          await runIsolatedViteBuild(fallbackDist);
+          activeDistDir = fallbackDist;
+        }
+
+        const ok = fs.existsSync(path.join(activeDistDir, 'index.html'));
+        viteStatus.state = ok ? 'disabled_production' : 'error';
+        viteStatus.error = ok ? null : 'Auto-build completed without index.html';
+        viteStatus.initializedAt = new Date().toISOString();
+        viteStatus.durationMs = Date.now() - buildStartMs;
+        return ok;
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        productionBuildError = message;
+        viteStatus.state = 'error';
+        viteStatus.error = message;
+        viteStatus.initializedAt = new Date().toISOString();
+        viteStatus.durationMs = Date.now() - buildStartMs;
+        console.error('[Server] Production auto-build failed:', message);
+        return false;
+      }
+    })();
+  }
 
   app.use(express.json({ limit: '25mb' }));
 
@@ -140,12 +259,16 @@ export async function startKarachiServer(
       }));
 
     if (isProduction) {
-      const indexPath = path.join(distDir, 'index.html');
+      const indexPath = path.join(activeDistDir, 'index.html');
       const staticDistAvailable = fs.existsSync(indexPath);
       const ready = httpListening && staticDistAvailable && !isShuttingDown;
       return {
         ready,
-        status: ready ? 'ready' : 'error',
+        status: ready
+          ? 'ready'
+          : viteStatus.state === 'initializing'
+            ? 'initializing'
+            : 'error',
         httpListening,
         mode,
         port: boundPort,
@@ -156,7 +279,7 @@ export async function startKarachiServer(
           ...viteStatus,
           error: staticDistAvailable
             ? null
-            : `Production static entrypoint missing: ${indexPath}`,
+            : productionBuildError ?? `Production static entrypoint missing: ${indexPath}`,
         },
         staticDistAvailable,
         mapCache: {
@@ -411,11 +534,27 @@ export async function startKarachiServer(
   });
 
   if (isProduction) {
-    app.use(express.static(distDir));
-    app.get('*', (_req, res) => {
-      const indexPath = path.join(distDir, 'index.html');
+    let cachedStaticDir: string | null = null;
+    let cachedStaticHandler: express.RequestHandler | null = null;
+
+    app.use(async (req, res, next) => {
+      if (productionBuildPromise) {
+        await productionBuildPromise;
+      }
+      if (!cachedStaticHandler || cachedStaticDir !== activeDistDir) {
+        cachedStaticDir = activeDistDir;
+        cachedStaticHandler = express.static(activeDistDir);
+      }
+      cachedStaticHandler(req, res, next);
+    });
+
+    app.get('*', async (_req, res) => {
+      if (productionBuildPromise) {
+        await productionBuildPromise;
+      }
+      const indexPath = path.join(activeDistDir, 'index.html');
       if (!fs.existsSync(indexPath)) {
-        res.status(503).send('Production bundle dist/index.html is missing.');
+        res.status(503).send(productionBuildError ?? 'Production bundle dist/index.html is missing.');
         return;
       }
       res.sendFile(indexPath);
@@ -504,6 +643,10 @@ export async function startKarachiServer(
         clearTimeout(warmupTimer);
         warmupTimer = null;
       }
+      if (activeBuildChild) {
+        activeBuildChild.kill('SIGTERM');
+        activeBuildChild = null;
+      }
       mapCache.abortActiveFetches();
 
       if (viteReadyPromise) {
@@ -528,12 +671,13 @@ export async function startKarachiServer(
   };
 
   const waitForReady = async (timeoutMs: number = 30000): Promise<ServerReadinessReport> => {
-    if (viteReadyPromise) {
+    const pendingReady = viteReadyPromise ?? productionBuildPromise;
+    if (pendingReady) {
       await Promise.race([
-        viteReadyPromise,
+        pendingReady,
         new Promise<void>((_, reject) =>
           setTimeout(
-            () => reject(new Error(`Timed out waiting ${timeoutMs}ms for Vite readiness`)),
+            () => reject(new Error(`Timed out waiting ${timeoutMs}ms for server readiness`)),
             timeoutMs,
           ),
         ),
