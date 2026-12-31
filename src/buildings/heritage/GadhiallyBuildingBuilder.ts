@@ -9,6 +9,11 @@ import {
   createExtrudedFootprintGeometry,
   createPointedArchArcadeWallGeometry,
 } from './polygonGeometry';
+import {
+  buildGadhiallyHollowInterior,
+  type GadhiallyInteractiveRig,
+} from './GadhiallyInteriorBuilder';
+import { resolveGadhiallyDoorSpecs } from './gadhiallyDoors';
 
 export interface GadhiallyBuildingBuildResult {
   group: THREE.Group;
@@ -17,6 +22,7 @@ export interface GadhiallyBuildingBuildResult {
   setNightFactor: (nightFactor: number) => void;
   worldNightLightAnchors: NightLightAnchor[];
   interactiveShops: InteractiveShopMetadata[];
+  interactiveRig?: GadhiallyInteractiveRig;
 }
 
 export interface GadhiallyBuildingBuildOptions {
@@ -1421,19 +1427,36 @@ export function buildGadhiallyBuildingSite(
     group.add(plinth);
   }
 
-  // 3. Main 4-Storey Gizri Buff Sandstone Body along Exact L-Shaped OSM Polygon
-  const bodyGeo = createExtrudedFootprintGeometry(clean, bodyH, {
+  // 3. Upper 3-Storey Gizri Buff Sandstone Body along Exact L-Shaped OSM Polygon
+  //    (Ground floor y = plinthH .. plinthH + gndH is truly HOLLOW & WALKABLE!)
+  const upperBodyGeo = createExtrudedFootprintGeometry(clean, bodyH - floorHeights[0], {
     innerRings: b.innerRingsLocal,
-    baseY: plinthH,
+    baseY: plinthH + floorHeights[0],
     uvScale: 0.16,
   });
-  if (bodyGeo) {
-    const body = new THREE.Mesh(trackGeo(bodyGeo), mats.gizriAshlar);
+  if (upperBodyGeo) {
+    const body = new THREE.Mesh(trackGeo(upperBodyGeo), mats.gizriAshlar);
     body.name = 'gadhially_sandstone_body';
     body.receiveShadow = true;
     body.castShadow = castShadows;
     group.add(body);
   }
+
+  // 3a. Hollow, Richly Textured Multi-Room Ground-Floor Heritage Arcade & Shops
+  const doorSpecs = resolveGadhiallyDoorSpecs(b);
+  const doorByEdgeBay = new Set<string>(doorSpecs.map((d) => `${d.edgeIndex}:${d.bayIndex}`));
+  const builtInterior = buildGadhiallyHollowInterior({
+    clean,
+    doors: doorSpecs,
+    exteriorWallMat: mats.gizriAshlar,
+    trimMat: mats.carvedTrimStone,
+    plinthMat: mats.basaltPlinth,
+    wroughtIronMat: mats.wroughtIron,
+    agedBrassMat: mats.agedBrass,
+    castShadows,
+    trackGeo,
+  });
+  group.add(builtInterior.group);
 
   // 3b. Weathered Karachi Surkhi-Lime Terrace Roof Deck (eliminates stone ashlar tiling on flat roof)
   const roofDeckGeo = createExtrudedFootprintGeometry(clean, 0.08, {
@@ -1727,10 +1750,16 @@ export function buildGadhiallyBuildingSite(
       shopGroup.userData.interactiveShop = shopMeta;
       group.add(shopGroup);
 
-      // Backing dark recess behind arch
-      batcher.add(mats.deepShadow, unitBox, em, sx, shopH * 0.5, -0.02, 0, 0, 0, bayW * 0.78, shopH, 0.12);
+      // Backing dark recess behind arch (skip on the two open walkable entrance portals!)
+      const isEntranceBay = doorByEdgeBay.has(`${edgeIdx}:${sb}`);
+      if (!isEntranceBay) {
+        batcher.add(mats.deepShadow, unitBox, em, sx, shopH * 0.5, -0.02, 0, 0, 0, bayW * 0.78, shopH, 0.12);
+      }
 
-      if (status === 'open') {
+      if (isEntranceBay) {
+        // Keep entrance portal cleanly transparent so players see & walk straight inside the lit arcade!
+        shopGroup.userData.isWalkablePortal = true;
+      } else if (status === 'open') {
         const interiorGeo = trackGeo(new THREE.BoxGeometry(shopW, shopH * 0.88, 0.12));
         const interior = new THREE.Mesh(interiorGeo, mats.shopInteriorLit);
         interior.position.set(0, shopH * 0.44, -0.2);
@@ -2034,9 +2063,10 @@ export function buildGadhiallyBuildingSite(
   return {
     group,
     geometries,
-    extraMaterials: mats.all,
+    extraMaterials: [...mats.all, ...builtInterior.extraMaterials],
     setNightFactor,
     worldNightLightAnchors,
     interactiveShops,
+    interactiveRig: builtInterior.rig,
   };
 }

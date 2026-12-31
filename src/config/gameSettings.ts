@@ -14,6 +14,7 @@ export interface QualityProfile {
   shadowMapSize: 512 | 1024 | 2048;
   shadowCascades: 0 | 2 | 3;
   chunkLoadRadius: number;
+  drawDistanceMeters: number;
   fogDensity: number;
   anisotropyCap: number;
   gtaoEnabled: boolean;
@@ -24,12 +25,13 @@ export interface QualityProfile {
 export const QUALITY_PROFILES: Record<GraphicsQuality, QualityProfile> = {
   low: {
     label: 'Low',
-    description: 'Fastest frame rate, direct render, shadows off',
+    description: 'Low-spec laptops & phones: 1x scale, shadows off, compact horizon',
     maxPixelRatio: 1,
     shadowsEnabled: false,
     shadowMapSize: 512,
     shadowCascades: 0,
     chunkLoadRadius: 2,
+    drawDistanceMeters: 550,
     fogDensity: 0.0014,
     anisotropyCap: 1,
     gtaoEnabled: false,
@@ -44,6 +46,7 @@ export const QUALITY_PROFILES: Record<GraphicsQuality, QualityProfile> = {
     shadowMapSize: 1024,
     shadowCascades: 2,
     chunkLoadRadius: 3,
+    drawDistanceMeters: 900,
     fogDensity: 0.001,
     anisotropyCap: 4,
     gtaoEnabled: false,
@@ -52,12 +55,13 @@ export const QUALITY_PROFILES: Record<GraphicsQuality, QualityProfile> = {
   },
   high: {
     label: 'High',
-    description: '3-cascade shadows, GTAO contact occlusion, bloom & SMAA',
+    description: 'Full visuals: 3-cascade shadows, GTAO, HDR bloom & SMAA',
     maxPixelRatio: 2,
     shadowsEnabled: true,
     shadowMapSize: 2048,
     shadowCascades: 3,
     chunkLoadRadius: 4,
+    drawDistanceMeters: 1350,
     fogDensity: 0.00072,
     anisotropyCap: 8,
     gtaoEnabled: true,
@@ -72,6 +76,7 @@ export const QUALITY_PROFILES: Record<GraphicsQuality, QualityProfile> = {
     shadowMapSize: 2048,
     shadowCascades: 3,
     chunkLoadRadius: 5,
+    drawDistanceMeters: 1650,
     fogDensity: 0.00052,
     anisotropyCap: 16,
     gtaoEnabled: true,
@@ -83,6 +88,7 @@ export const QUALITY_PROFILES: Record<GraphicsQuality, QualityProfile> = {
 export interface GameSettings {
   quality: GraphicsQuality;
   cameraSensitivity: number;
+  showFpsCounter: boolean;
   showDebugInfo: boolean;
   timeOfDay: TimeOfDayPreset;
   solarHour?: number | null;
@@ -92,6 +98,7 @@ export interface GameSettings {
 export const DEFAULT_GAME_SETTINGS: GameSettings = {
   quality: 'high',
   cameraSensitivity: 1.0,
+  showFpsCounter: false,
   showDebugInfo: false,
   timeOfDay: 'afternoon',
   solarHour: null,
@@ -128,6 +135,7 @@ export function resolveSafeRuntimeProfile(
       maxPixelRatio: 1,
       shadowsEnabled: false,
       shadowCascades: 0,
+      drawDistanceMeters: Math.min(profile.drawDistanceMeters, 1150),
       anisotropyCap: 1,
       gtaoEnabled: false,
       bloomEnabled: false,
@@ -142,6 +150,7 @@ export function resolveSafeRuntimeProfile(
       shadowMapSize: 512,
       shadowCascades: 0,
       chunkLoadRadius: Math.min(profile.chunkLoadRadius, 3),
+      drawDistanceMeters: Math.min(profile.drawDistanceMeters, 650),
       anisotropyCap: Math.min(profile.anisotropyCap, 2),
       gtaoEnabled: false,
       bloomEnabled: false,
@@ -191,6 +200,10 @@ export function loadGameSettings(): GameSettings {
       Number.isFinite(parsed.cameraSensitivity)
         ? Math.min(2.5, Math.max(0.3, parsed.cameraSensitivity))
         : fallbackSettings.cameraSensitivity;
+    const showFpsCounter =
+      typeof parsed.showFpsCounter === 'boolean'
+        ? parsed.showFpsCounter
+        : fallbackSettings.showFpsCounter;
     const showDebugInfo =
       typeof parsed.showDebugInfo === 'boolean'
         ? parsed.showDebugInfo
@@ -207,6 +220,7 @@ export function loadGameSettings(): GameSettings {
     return {
       quality,
       cameraSensitivity,
+      showFpsCounter,
       showDebugInfo,
       timeOfDay,
       solarHour,

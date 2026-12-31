@@ -8,6 +8,11 @@ import {
   computeOrientedFrameFromFootprint,
   createExtrudedFootprintGeometry,
 } from './polygonGeometry';
+import {
+  buildEmpressViewHollowInterior,
+  type EmpressViewInteractiveRig,
+} from './EmpressViewInteriorBuilder';
+import { resolveEmpressViewDoorSpecs } from './empressViewDoors';
 
 export interface EmpressViewBuildResult {
   group: THREE.Group;
@@ -16,6 +21,7 @@ export interface EmpressViewBuildResult {
   setNightFactor: (nightFactor: number) => void;
   worldNightLightAnchors: NightLightAnchor[];
   interactiveShops: InteractiveShopMetadata[];
+  interactiveRig?: EmpressViewInteractiveRig;
 }
 
 export interface EmpressViewBuildOptions {
@@ -1327,10 +1333,10 @@ export function buildEmpressViewSite(
     group.add(plinth);
   }
 
-  // 3. Main 11-Storey Weathered Stucco Core along Exact Polygon
-  const bodyGeo = createExtrudedFootprintGeometry(clean, totalH, {
+  // 3. Upper 10-Storey Weathered Stucco Core sitting cleanly above the hollow ground podium
+  const bodyGeo = createExtrudedFootprintGeometry(clean, totalH - podiumH, {
     innerRings: b.innerRingsLocal,
-    baseY: plinthH,
+    baseY: plinthH + podiumH,
     uvScale: 0.11,
   });
   if (bodyGeo) {
@@ -1340,6 +1346,21 @@ export function buildEmpressViewSite(
     body.castShadow = castShadows;
     group.add(body);
   }
+
+  // 3a. Hollow, Walkable & Deeply Detailed Ground-Floor Commercial Podium + Residential Lobby
+  const doorSpecs = resolveEmpressViewDoorSpecs(b);
+  const builtInterior = buildEmpressViewHollowInterior({
+    clean,
+    doors: doorSpecs,
+    exteriorWallMat: mats.stuccoWall,
+    trimMat: mats.concreteSlab,
+    plinthMat: mats.plinthGranite,
+    wroughtIronMat: mats.wroughtIron,
+    agedBrassMat: mats.terracottaDado,
+    castShadows,
+    trackGeo,
+  });
+  group.add(builtInterior.group);
 
   // 3b. Weathered concrete/bitumen roof screed terrace deck atop main roof
   const roofDeckGeo = createExtrudedFootprintGeometry(clean, 0.08, {
@@ -1404,8 +1425,17 @@ export function buildEmpressViewSite(
     const shopBayW = spanW / shopBays;
     const lobbyBayIdx = isMainFacade && shopBays >= 5 ? Math.floor(shopBays * 0.5) : -1;
 
-    // Dark recessed arcade backing + granite shop piers + deep podium slab overhang
-    batcher.add(mats.darkRecess, unitBox, em, 0, podiumH * 0.48, 0.04, 0, 0, 0, spanW, podiumH * 0.94, 0.12);
+    const sidePortalDoor = doorSpecs.find((d) => !d.isMain);
+    const hasSidePortal = Boolean(
+      sidePortalDoor &&
+        Math.hypot(sidePortalDoor.centerX - edge.midX, sidePortalDoor.centerZ - edge.midZ) < edge.len * 0.55 &&
+        sidePortalDoor.outX * edge.outX + sidePortalDoor.outZ * edge.outZ > 0.85,
+    );
+
+    // Granite shop piers + deep podium slab overhang; skip opaque darkRecess backing on portal facades
+    if (!isMainFacade && !hasSidePortal) {
+      batcher.add(mats.darkRecess, unitBox, em, 0, podiumH * 0.48, 0.04, 0, 0, 0, spanW, podiumH * 0.94, 0.12);
+    }
     batcher.add(mats.concreteSlab, unitBox, em, 0, podiumH - 0.18, 0.58, 0, 0, 0, edge.len + 0.85, 0.48, 1.38, 0.12);
 
     for (let sb = 0; sb <= shopBays; sb++) {
@@ -1416,15 +1446,12 @@ export function buildEmpressViewSite(
     for (let sb = 0; sb < shopBays; sb++) {
       const sx = -spanW * 0.5 + (sb + 0.5) * shopBayW;
 
-      // Residential Lobby Entrance Portal on primary facade
+      // Residential Lobby Entrance Portal on primary facade (pierced directly into hollow lobby)
       if (sb === lobbyBayIdx || (isMainFacade && lobbyBayIdx >= 0 && sb === lobbyBayIdx - 1)) {
         if (sb === lobbyBayIdx) {
           const portW = shopBayW * 2 - 0.46;
           const portX = sx - shopBayW * 0.5;
           const portH = podiumH - 0.18;
-          batcher.add(mats.darkRecess, unitBox, em, portX, portH * 0.48, 0.05, 0, 0, 0, portW, portH * 0.92, 0.24);
-          batcher.add(mats.shopInteriorLit, unitBox, em, portX, portH * 0.45, 0.24, 0, 0, 0, portW * 0.86, portH * 0.84, 0.08);
-          batcher.add(mats.wroughtIron, unitBox, em, portX, portH * 0.44, 0.34, 0, 0, 0, 0.16, portH * 0.86, 0.14);
           batcher.add(mats.terracottaDado, unitBox, em, portX - portW * 0.5, portH * 0.5, 0.92, 0, 0, 0, 0.6, portH + 0.3, 1.85, 0.16);
           batcher.add(mats.terracottaDado, unitBox, em, portX + portW * 0.5, portH * 0.5, 0.92, 0, 0, 0, 0.6, portH + 0.3, 1.85, 0.16);
           batcher.add(mats.concreteSlab, unitBox, em, portX, portH + 0.25, 1.32, 0, 0, 0, portW + 1.35, 0.58, 2.5, 0.14);
@@ -1486,6 +1513,25 @@ export function buildEmpressViewSite(
       shopGroup.rotation.y = edge.yaw;
       shopGroup.userData.interactiveShop = shopMeta;
       group.add(shopGroup);
+
+      const overlapsSidePortal = Boolean(
+        hasSidePortal &&
+          sidePortalDoor &&
+          Math.hypot(worldCenter.x - sidePortalDoor.centerX, worldCenter.z - sidePortalDoor.centerZ) <
+            sidePortalDoor.doorWidth * 0.5 + shopBayW * 0.48,
+      );
+
+      if (overlapsSidePortal) {
+        // Keep signboard & metadata above the secondary portal, leave doorway unobstructed
+        const signH = 0.74;
+        const signGeo = trackGeo(new THREE.BoxGeometry(shopBayW - 0.22, signH, 0.18));
+        const signMesh = new THREE.Mesh(signGeo, mats.signMaterials[catIdx]);
+        signMesh.position.set(0, podiumH - 0.46 - signH * 0.5, 0.16);
+        signMesh.name = `${shopMeta.id}_sign`;
+        signMesh.userData.interactiveShop = shopMeta;
+        shopGroup.add(signMesh);
+        continue;
+      }
 
       if (status === 'open') {
         const interiorGeo = trackGeo(new THREE.BoxGeometry(bayInnerW, shopH, 0.14));
@@ -1845,9 +1891,10 @@ export function buildEmpressViewSite(
   return {
     group,
     geometries,
-    extraMaterials: mats.all,
+    extraMaterials: [...mats.all, ...builtInterior.extraMaterials],
     setNightFactor,
     worldNightLightAnchors,
     interactiveShops,
+    interactiveRig: builtInterior.rig,
   };
 }

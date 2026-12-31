@@ -1,4 +1,22 @@
 import * as THREE from 'three';
+import { CathedralBellsAudioEngine } from '../audio/CathedralBellsAudio';
+import { BuildingsModule } from '../buildings/BuildingsModule';
+import type {
+  EmpressBenchRig,
+  EmpressPlaqueRig,
+  EmpressTowerStairRig,
+} from '../buildings/heritage/EmpressMarketCourtyardBuilder';
+import type { EmpressMarketStallRig } from '../buildings/heritage/EmpressMarketStallsBuilder';
+import { HeritageShowcaseRenderer } from '../buildings/heritage/HeritageShowcaseRenderer';
+import type { StAndrewsBelfryBellRig } from '../buildings/heritage/StAndrewsPropsBuilder';
+import type { StPatricksSpireStairRig } from '../buildings/heritage/StPatricksBelfryBuilder';
+import type {
+  StPatricksInteriorSeatRig,
+  StPatricksOrganLoftStairRig,
+  StPatricksPipeOrganRig,
+} from '../buildings/heritage/StPatricksInteriorPropsBuilder';
+import { LandmarkOriginSystem } from '../buildings/LandmarkOriginSystem';
+import { UrbanFabricRenderer } from '../buildings/urban/UrbanFabricRenderer';
 import {
   detectMobileOrLowMemoryDevice,
   QUALITY_PROFILES,
@@ -7,6 +25,13 @@ import {
 } from '../config/gameSettings';
 import { SADDAR_MAP_CONFIG } from '../config/mapConfig';
 import { KARACHI_WORLD_CONFIG } from '../config/worldConfig';
+import { EnvironmentSystem } from '../environment/EnvironmentSystem';
+import { PostProcessingPipeline } from '../environment/PostProcessingPipeline';
+import type {
+  InteractionFeedbackToast,
+  InteractionFocusSnapshot,
+} from '../interaction/interactionTypes';
+import { WorldInteractionController } from '../interaction/WorldInteractionController';
 import { localWorldToWgs84 } from '../map/coordinates';
 import type {
   DataQualityIssue,
@@ -14,77 +39,33 @@ import type {
 } from '../map/geospatialTypes';
 import { MapModule } from '../map/MapModule';
 import { MapSurveyRenderer } from '../map/MapSurveyRenderer';
-import {
-  findFeatureSelectionByOsmId,
-  pickProcessedFeatureAtPoint,
-} from '../map/spatialPicking';
+import { findFeatureSelectionByOsmId } from '../map/spatialPicking';
 import {
   DEFAULT_SURVEY_LAYERS,
   type SelectedSurveyFeature,
   type SurveyLayerVisibility,
 } from '../map/surveyTypes';
-import { BuildingsModule } from '../buildings/BuildingsModule';
-import { HeritageShowcaseRenderer } from '../buildings/heritage/HeritageShowcaseRenderer';
-import { UrbanFabricRenderer } from '../buildings/urban/UrbanFabricRenderer';
-import { LandmarkOriginSystem } from '../buildings/LandmarkOriginSystem';
-import { EnvironmentSystem } from '../environment/EnvironmentSystem';
-import { PostProcessingPipeline } from '../environment/PostProcessingPipeline';
 import { PhysicsModule } from '../physics/PhysicsModule';
 import { CameraController, type CameraMode } from '../player/CameraController';
-import {
-  applyViewpointLookDelta,
-  applyViewpointZoomDelta,
-  createViewpointCameraState,
-  DEFAULT_CAMERA_FOV,
-  panViewpointByScreenDelta,
-  stepViewpointMovement,
-  type ViewpointCameraState,
-} from '../player/viewpointCamera';
 import { ExplorerRig } from '../player/ExplorerRig';
+import { applyViewpointZoomDelta } from '../player/viewpointCamera';
+import type { ActiveViewpointInfo } from '../ui/ViewpointOverlayBar';
 import { VehiclesModule } from '../vehicles/VehiclesModule';
+import { UrbanPropsRenderer } from '../world/props/UrbanPropsRenderer';
+import { StreetscapeRenderer } from '../world/streetscape/StreetscapeRenderer';
 import { TerrainSystem } from '../world/TerrainSystem';
 import { WorldManager } from '../world/WorldManager';
-import { StreetscapeRenderer } from '../world/streetscape/StreetscapeRenderer';
-import { UrbanPropsRenderer } from '../world/props/UrbanPropsRenderer';
 import { AssetManager } from './AssetManager';
-import { WorldInteractionController } from '../interaction/WorldInteractionController';
+import { EngineInputController } from './engineInput';
 import {
-  buildEmpressMarketColliders,
-  resolveEmpressMarketFrame,
-  sampleEmpressMarketElevation,
-  isOnEmpressSpiralStairClimb,
-  resolveEmpressMarketElevatedPosition,
-  EMPRESS_MARKET_COLLIDER_GROUP,
-  type EmpressMarketFrame,
-} from '../buildings/heritage/empressMarketColliders';
-import {
-  buildStPatricksColliders,
-  resolveChristTheKingFrame,
-  resolveStPatricksCathedralFrame,
-  sampleChristTheKingElevation,
-  sampleStPatricksCathedralElevation,
-  ST_PATRICKS_COLLIDER_GROUP,
-  type ChristTheKingFrame,
-  type StPatricksCathedralFrame,
-} from '../buildings/heritage/stPatricksColliders';
-import type { EmpressMarketStallRig } from '../buildings/heritage/EmpressMarketStallsBuilder';
-import type {
-  EmpressBenchRig,
-  EmpressPlaqueRig,
-  EmpressTowerStairRig,
-} from '../buildings/heritage/EmpressMarketCourtyardBuilder';
-import type {
-  StPatricksInteriorSeatRig,
-  StPatricksOrganLoftStairRig,
-  StPatricksPipeOrganRig,
-} from '../buildings/heritage/StPatricksInteriorPropsBuilder';
-import type { StPatricksSpireStairRig } from '../buildings/heritage/StPatricksBelfryBuilder';
-import { CathedralBellsAudioEngine } from '../audio/CathedralBellsAudio';
-import type { ActiveViewpointInfo } from '../ui/ViewpointOverlayBar';
-import type {
-  InteractionFeedbackToast,
-  InteractionFocusSnapshot,
-} from '../interaction/interactionTypes';
+  createEmptyLandmarkNavigationState,
+  getLandmarkClimbMovementScale,
+  registerSaddarLandmarksAndInteractions,
+  resolveElevatedLandmarkPosition,
+  sampleAllLandmarkElevations,
+  type LandmarkNavigationState,
+} from './landmarkWiring';
+import { ViewpointDirector } from './viewpointDirector';
 
 export type EnginePlayState = 'loading' | 'title' | 'playing' | 'paused';
 
@@ -129,10 +110,6 @@ export interface GameEngineCallbacks {
 }
 
 const _explorerPos = new THREE.Vector3();
-const _ndcPointer = new THREE.Vector2();
-const _groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
-const _groundHit = new THREE.Vector3();
-const _pickRaycaster = new THREE.Raycaster();
 
 function detectSoftwareWebGL(): boolean {
   try {
@@ -181,17 +158,17 @@ export class GameEngine {
   public readonly physicsModule: PhysicsModule;
   public readonly interactions: WorldInteractionController;
 
+  private readonly navState: LandmarkNavigationState = createEmptyLandmarkNavigationState();
+  private readonly bellsAudio = new CathedralBellsAudioEngine();
+  private readonly viewpoints: ViewpointDirector;
+  private readonly input: EngineInputController;
+
   private playState: EnginePlayState = 'loading';
   private settings: GameSettings;
-  private activeViewpoint: {
-    info: ActiveViewpointInfo;
-    camState: ViewpointCameraState;
-    returnPos: { x: number; z: number; yaw: number };
-  } | null = null;
   private frameId = 0;
   private disposed = false;
   private contextLost = false;
-  private resizeObserver: ResizeObserver | null = null;
+  private uiModalActive = false;
 
   // Survey Verification state
   private surveyModeActive = false;
@@ -199,33 +176,12 @@ export class GameEngine {
   private surveyLayers: SurveyLayerVisibility = { ...DEFAULT_SURVEY_LAYERS };
   private selectedFeature: SelectedSurveyFeature | null = null;
 
-  // Input state
-  private readonly keysDown = new Set<string>();
-  private readonly activeCanvasPointers = new Map<number, { x: number; y: number }>();
-  private primaryPointerId: number | null = null;
-  private isDraggingLook = false;
-  private activePointerButton = 0;
-  private pointerDownX = 0;
-  private pointerDownY = 0;
-  private lastPointerX = 0;
-  private lastPointerY = 0;
-  private pointerTravelPx = 0;
-  private lastPinchDistance: number | null = null;
-  private virtualMoveForward = 0;
-  private virtualMoveStrafe = 0;
-  private virtualSprint = false;
-
   // Telemetry accumulators
   private fpsSamples = 0;
   private fpsElapsed = 0;
   private currentFps = 60;
   private lastFrameMs = 16.7;
   private telemetryTimer = 0;
-  private christTheKingFrame: ChristTheKingFrame | null = null;
-  private stPatricksCathedralFrame: StPatricksCathedralFrame | null = null;
-  private empressMarketFrame: EmpressMarketFrame | null = null;
-  private uiModalActive = false;
-  private readonly bellsAudio = new CathedralBellsAudioEngine();
 
   constructor(
     container: HTMLElement,
@@ -386,6 +342,52 @@ export class GameEngine {
     this.vehiclesModule.registerVehicleSpec({ id: 'karachi-cd70-moto', category: 'motorcycle', label: 'Karachi 70cc Motorcycle', driveSide: 'left_hand_traffic' });
     this.physicsModule = new PhysicsModule();
 
+    this.viewpoints = new ViewpointDirector({
+      heritageShowcase: this.heritageShowcase,
+      explorer: this.explorer,
+      cameraController: this.cameraController,
+      interactions: this.interactions,
+      bellsAudio: this.bellsAudio,
+      getNavState: () => this.navState,
+      onViewpointChange: (vp) => this.callbacks.onViewpointChange?.(vp),
+      onOpenOrganConsole: (organ) => this.callbacks.onOpenOrganConsole?.(organ),
+    });
+
+    this.input = new EngineInputController({
+      container: this.container,
+      canvas: this.renderer.domElement,
+      cameraController: this.cameraController,
+      explorer: this.explorer,
+      interactions: this.interactions,
+      isDisposed: () => this.disposed,
+      isPlaying: () => this.playState === 'playing',
+      isUiModalActive: () => this.uiModalActive,
+      getCameraSensitivity: () => this.settings.cameraSensitivity,
+      getActiveViewpointCamState: () => this.viewpoints.getActiveCamState(),
+      getProcessedDataset: () => this.mapModule.getProcessedDataset(),
+      getSurveyLayers: () => this.surveyLayers,
+      onResize: (w, h) => {
+        this.cameraController.setAspect(w / h);
+        this.renderer.setSize(w, h);
+        this.postProcessing.setSize(w, h, this.renderer.getPixelRatio());
+      },
+      onContextLostChange: (lost) => {
+        this.contextLost = lost;
+        this.callbacks.onContextLostChange(lost);
+      },
+      onToggleCameraView: () => {
+        this.toggleCameraView();
+      },
+      onToggleSurveyMode: () => {
+        this.toggleSurveyMode();
+      },
+      onSelectSurveyFeature: (picked) => {
+        this.selectedFeature = picked;
+        this.surveyRenderer.setSelectedFeature(picked);
+        this.callbacks.onSurveyFeatureSelected?.(picked);
+      },
+    });
+
     this.applySettings(this.settings);
     this.worldManager.updateStreaming(
       KARACHI_WORLD_CONFIG.defaultSpawn.x,
@@ -406,7 +408,7 @@ export class GameEngine {
     // Hydrate processed Saddar OpenStreetMap vectors asynchronously
     void this.reloadGeospatialDataset();
 
-    this.bindEvents();
+    this.input.bind();
     if (typeof window !== 'undefined') {
       (window as unknown as Record<string, unknown>).__KARACHI_INSPECT__ = {
         setView: (px: number, py: number, pz: number, tx: number, ty: number, tz: number) =>
@@ -435,7 +437,11 @@ export class GameEngine {
   }
 
   private urbanFocusDistance(): number {
-    return this.isMobile ? 650 : 1150;
+    return resolveSafeRuntimeProfile(
+      QUALITY_PROFILES[this.settings.quality],
+      this.isMobile,
+      this.isSoftwareGl,
+    ).drawDistanceMeters;
   }
 
   public async reloadGeospatialDataset(): Promise<ProcessedMapDataset | null> {
@@ -447,934 +453,27 @@ export class GameEngine {
     await this.yieldFrame();
     if (this.disposed) return null;
     this.heritageShowcase.setDataset(dataset);
-    const EMPRESS_SHUTTER_COLLIDER_GROUP = 'empress_courtyard_shutters';
-    this.physicsModule.world.unregisterGroup(EMPRESS_MARKET_COLLIDER_GROUP);
-    this.physicsModule.world.unregisterGroup(EMPRESS_SHUTTER_COLLIDER_GROUP);
-    this.physicsModule.world.unregisterGroup(ST_PATRICKS_COLLIDER_GROUP);
-    this.interactions.unregisterByPrefix('empress_portico_');
-    this.interactions.unregisterByPrefix('empress_portal_');
-    this.interactions.unregisterByPrefix('empress_cshut_');
-    this.interactions.unregisterByPrefix('empress_oshut_');
-    this.interactions.unregisterByPrefix('empress_owin_');
-    this.interactions.unregisterByPrefix('empress_pwin_');
-    this.interactions.unregisterByPrefix('empress_wlight_');
-    this.interactions.unregisterByPrefix('empress_wfan_');
-    this.interactions.unregisterByPrefix('empress_stall_');
-    this.interactions.unregisterByPrefix('empress_tower_');
-    this.interactions.unregisterByPrefix('stpat_gate_');
-    this.interactions.unregisterByPrefix('stpat_garden_');
-    this.interactions.unregisterByPrefix('stpat_plaque_');
-    this.interactions.unregisterByPrefix('stpat_grotto_');
-    this.interactions.unregisterByPrefix('stpat_ctk_');
-    this.interactions.unregisterByPrefix('stpat_portal_');
-    this.interactions.unregisterByPrefix('stpat_porch_');
-    this.interactions.unregisterByPrefix('stpat_int_');
-    this.interactions.unregisterByPrefix('stpat_votive_');
-    this.interactions.unregisterByPrefix('stpat_altar_');
-    this.interactions.unregisterByPrefix('stpat_bell_');
-    this.interactions.unregisterByPrefix('stpat_parish_');
-    const empressBuilding = dataset?.buildings.find((b) => b.osmId === 'relation/9463320');
-    this.empressMarketFrame = empressBuilding ? resolveEmpressMarketFrame(empressBuilding) : null;
-    if (empressBuilding) {
-      const empressCols = buildEmpressMarketColliders(empressBuilding);
-      this.physicsModule.world.registerMany(empressCols.colliders);
-    }
-    const stPatricksCompound = dataset?.landUse.find((lu) => lu.osmId === 'way/681523987');
-    const stPatricksBuilding = dataset?.buildings.find((b) => b.osmId === 'way/681523986');
-    const christTheKingBuilding = dataset?.buildings.find((b) => b.osmId === 'way/681523988');
-    this.christTheKingFrame = christTheKingBuilding
-      ? resolveChristTheKingFrame(christTheKingBuilding, stPatricksBuilding)
-      : null;
-    this.stPatricksCathedralFrame = stPatricksBuilding
-      ? resolveStPatricksCathedralFrame(stPatricksBuilding, christTheKingBuilding)
-      : null;
-    if (stPatricksCompound || stPatricksBuilding) {
-      const stPatricksCols = buildStPatricksColliders({
-        compound: stPatricksCompound,
-        cathedral: stPatricksBuilding,
-        monument: christTheKingBuilding,
-        parishBuildings: dataset?.buildings ?? [],
-        roads: dataset?.roads ?? [],
-      });
-      this.physicsModule.world.registerMany(stPatricksCols.colliders);
-    }
-    const stPatricksCompoundRig = this.heritageShowcase.getStPatricksCompoundRig();
-    if (stPatricksCompoundRig) {
-      for (const gate of stPatricksCompoundRig.gates) {
-        this.interactions.registerMultiLeafHingeDoor(
-          {
-            id: gate.id,
-            kind: 'gate',
-            label: gate.label,
-            openPrompt: 'Open Gate',
-            closePrompt: 'Close Gate',
-            isOpen: gate.defaultOpen,
-            radiusMeters: 4.5,
-            colliderId: gate.colliderId,
-            worldAnchor: gate.worldAnchor,
-          },
-          gate.leaves,
-        );
-      }
 
-      for (const bench of stPatricksCompoundRig.benches) {
-        this.interactions.registerInteractableObject(bench.group, {
-          id: bench.id,
-          kind: 'bench',
-          label: bench.label,
-          openPrompt: 'Sit on Bench',
-          isActive: true,
-          radiusMeters: 2.9,
-          worldAnchor: bench.worldAnchor,
-          onInteract: () => {
-            this.enterBenchView(bench);
-            return {
-              handled: true,
-              id: bench.id,
-              kind: 'bench',
-              message: `Seated on ${bench.label}`,
-            };
-          },
-        });
-      }
-
-      for (const plaque of stPatricksCompoundRig.plaques) {
-        this.interactions.registerInteractableObject(plaque.group, {
-          id: plaque.id,
-          kind: 'plaque',
-          label: plaque.title,
-          openPrompt: 'Read Plaque',
-          isActive: true,
-          radiusMeters: 2.8,
-          worldAnchor: plaque.worldAnchor,
-          onInteract: () => {
-            this.callbacks.onOpenHeritagePlaque?.(plaque);
-            return {
-              handled: true,
-              id: plaque.id,
-              kind: 'plaque',
-              message: `${plaque.title} — ${plaque.eraBadge}`,
-            };
-          },
-        });
-      }
-
-      if (stPatricksCompoundRig.grottoCandleRack) {
-        for (const candle of stPatricksCompoundRig.grottoCandleRack.candles) {
-          const savedCandle = this.interactions.registerInteractableObject(candle.group, {
-            id: candle.id,
-            kind: 'switch',
-            label: candle.label,
-            openPrompt: 'Light Candle',
-            closePrompt: 'Extinguish Candle',
-            isActive: candle.defaultLit,
-            radiusMeters: 2.6,
-            worldAnchor: candle.worldAnchor,
-            onInteract: (rec) => {
-              const next = !rec.isActive;
-              candle.setLit(next);
-              return {
-                handled: true,
-                id: rec.id,
-                kind: 'switch',
-                nextActive: next,
-                message: next ? `Lit ${candle.label}` : `Extinguished ${candle.label}`,
-              };
-            },
-          });
-          candle.setLit(Boolean(savedCandle.isActive));
-        }
-      }
-    }
-    const christTheKingRig = this.heritageShowcase.getChristTheKingRig();
-    if (christTheKingRig) {
-      const up = christTheKingRig.uplightRig;
-      const savedUp = this.interactions.registerInteractableObject(up.switchGroup, {
-        id: up.id,
-        kind: 'switch',
-        label: up.label,
-        openPrompt: 'Switch On Uplights',
-        closePrompt: 'Switch Off Uplights',
-        isActive: up.defaultOn,
-        radiusMeters: 3.1,
-        worldAnchor: up.worldAnchor,
-        onInteract: (rec) => {
-          const next = !rec.isActive;
-          up.setOn(next);
-          return {
-            handled: true,
-            id: rec.id,
-            kind: 'switch',
-            nextActive: next,
-            message: next
-              ? 'Switched on Christ the King uplights'
-              : 'Switched off Christ the King uplights',
-          };
-        },
-      });
-      up.setOn(Boolean(savedUp.isActive));
-
-      for (const bench of christTheKingRig.benches) {
-        this.interactions.registerInteractableObject(bench.group, {
-          id: bench.id,
-          kind: 'bench',
-          label: bench.label,
-          openPrompt: 'Sit on Bench',
-          isActive: true,
-          radiusMeters: 3.0,
-          worldAnchor: bench.worldAnchor,
-          onInteract: () => {
-            this.enterBenchView(bench);
-            return {
-              handled: true,
-              id: bench.id,
-              kind: 'bench',
-              message: `Seated on ${bench.label}`,
-            };
-          },
-        });
-      }
-
-      for (const plaque of christTheKingRig.plaques) {
-        this.interactions.registerInteractableObject(plaque.group, {
-          id: plaque.id,
-          kind: 'plaque',
-          label: plaque.title,
-          openPrompt: 'Read Plaque',
-          isActive: true,
-          radiusMeters: 3.0,
-          worldAnchor: plaque.worldAnchor,
-          onInteract: () => {
-            this.callbacks.onOpenHeritagePlaque?.(plaque);
-            return {
-              handled: true,
-              id: plaque.id,
-              kind: 'plaque',
-              message: `${plaque.title} — ${plaque.eraBadge}`,
-            };
-          },
-        });
-      }
-    }
-    const stPatricksCathedralRig = this.heritageShowcase.getStPatricksCathedralRig();
-    if (stPatricksCathedralRig) {
-      for (const door of stPatricksCathedralRig.doors) {
-        this.interactions.registerMultiLeafHingeDoor(
-          {
-            id: door.id,
-            kind: 'door',
-            label: door.label,
-            openPrompt: 'Open Door',
-            closePrompt: 'Close Door',
-            isOpen: door.defaultOpen,
-            radiusMeters: 3.4,
-            colliderId: door.colliderId,
-            worldAnchor: door.worldAnchor,
-          },
-          door.leaves,
-        );
-      }
-
-      const sw = stPatricksCathedralRig.porchLampSwitch;
-      const savedSw = this.interactions.registerInteractableObject(sw.switchGroup, {
-        id: sw.id,
-        kind: 'switch',
-        label: sw.label,
-        openPrompt: 'Switch On Porch Lanterns',
-        closePrompt: 'Switch Off Porch Lanterns',
-        isActive: sw.defaultOn,
-        radiusMeters: 2.8,
-        worldAnchor: sw.worldAnchor,
-        onInteract: (rec) => {
-          const next = !rec.isActive;
-          sw.setOn(next);
-          return {
-            handled: true,
-            id: rec.id,
-            kind: 'switch',
-            nextActive: next,
-            message: next
-              ? 'Switched on Cathedral porch lanterns'
-              : 'Switched off Cathedral porch lanterns',
-          };
-        },
-      });
-      sw.setOn(Boolean(savedSw.isActive));
-
-      const interiorRig = stPatricksCathedralRig.interior;
-      if (interiorRig) {
-        for (const lSwitch of [interiorRig.naveLightSwitch, interiorRig.sanctuaryLightSwitch]) {
-          const savedIntSw = this.interactions.registerInteractableObject(lSwitch.switchGroup, {
-            id: lSwitch.id,
-            kind: 'switch',
-            label: lSwitch.label,
-            openPrompt: `Switch On ${lSwitch.label}`,
-            closePrompt: `Switch Off ${lSwitch.label}`,
-            isActive: lSwitch.defaultOn,
-            radiusMeters: 3.1,
-            worldAnchor: lSwitch.worldAnchor,
-            onInteract: (rec) => {
-              const next = !rec.isActive;
-              lSwitch.setOn(next);
-              return {
-                handled: true,
-                id: rec.id,
-                kind: 'switch',
-                nextActive: next,
-                message: next
-                  ? `Switched on ${lSwitch.label}`
-                  : `Switched off ${lSwitch.label}`,
-              };
-            },
-          });
-          lSwitch.setOn(Boolean(savedIntSw.isActive));
-        }
-
-        for (const seat of [...interiorRig.pews, ...interiorRig.kneelers]) {
-          this.interactions.registerInteractableObject(seat.group, {
-            id: seat.id,
-            kind: 'bench',
-            label: seat.label,
-            openPrompt: seat.openPrompt,
-            isActive: true,
-            radiusMeters: 2.8,
-            worldAnchor: seat.worldAnchor,
-            onInteract: () => {
-              this.enterBenchView(seat, seat.seatKind, seat.actionLabel);
-              return {
-                handled: true,
-                id: seat.id,
-                kind: 'bench',
-                message:
-                  seat.seatKind === 'kneeler'
-                    ? `Kneeling at ${seat.label}`
-                    : `Seated in ${seat.label}`,
-              };
-            },
-          });
-        }
-
-        for (const candle of interiorRig.votiveCandleRack.candles) {
-          const savedCandle = this.interactions.registerInteractableObject(candle.group, {
-            id: candle.id,
-            kind: 'switch',
-            label: candle.label,
-            openPrompt: 'Light Candle',
-            closePrompt: 'Extinguish Candle',
-            isActive: candle.defaultLit,
-            radiusMeters: 2.8,
-            worldAnchor: candle.worldAnchor,
-            onInteract: (rec) => {
-              const next = !rec.isActive;
-              candle.setLit(next);
-              return {
-                handled: true,
-                id: rec.id,
-                kind: 'switch',
-                nextActive: next,
-                message: next ? `Lit ${candle.label}` : `Extinguished ${candle.label}`,
-              };
-            },
-          });
-          candle.setLit(Boolean(savedCandle.isActive));
-        }
-
-        for (const candle of interiorRig.altarCandleRack.candles) {
-          const savedCandle = this.interactions.registerInteractableObject(candle.group, {
-            id: candle.id,
-            kind: 'switch',
-            label: candle.label,
-            openPrompt: 'Light Candle',
-            closePrompt: 'Extinguish Candle',
-            isActive: candle.defaultLit,
-            radiusMeters: 3.4,
-            worldAnchor: candle.worldAnchor,
-            onInteract: (rec) => {
-              const next = !rec.isActive;
-              candle.setLit(next);
-              return {
-                handled: true,
-                id: rec.id,
-                kind: 'switch',
-                nextActive: next,
-                message: next ? `Lit ${candle.label}` : `Extinguished ${candle.label}`,
-              };
-            },
-          });
-          candle.setLit(Boolean(savedCandle.isActive));
-        }
-
-        const stoup = interiorRig.holyWaterStoup;
-        this.interactions.registerInteractableObject(stoup.group, {
-          id: stoup.id,
-          kind: 'plaque',
-          label: stoup.label,
-          openPrompt: 'Inspect Holy Water Stoup',
-          isActive: true,
-          radiusMeters: 2.6,
-          worldAnchor: stoup.worldAnchor,
-          onInteract: () => {
-            stoup.triggerBlessing();
-            this.callbacks.onOpenHeritagePlaque?.(stoup.plaque);
-            return {
-              handled: true,
-              id: stoup.id,
-              kind: 'plaque',
-              message: 'Paused at the Narthex Holy Water Stoup',
-            };
-          },
-        });
-
-        const organStair = interiorRig.organLoftStair;
-        this.interactions.registerInteractableObject(organStair.stairGroup, {
-          id: organStair.id,
-          kind: 'stair',
-          label: organStair.label,
-          openPrompt: 'Ascend to Organ Loft',
-          isActive: true,
-          radiusMeters: 2.8,
-          worldAnchor: organStair.worldAnchor,
-          onInteract: () => {
-            this.enterOrganLoftView(organStair);
-            return {
-              handled: true,
-              id: organStair.id,
-              kind: 'stair',
-              message: 'Ascended to the West Organ Loft',
-            };
-          },
-        });
-        if (organStair.footTrigger) {
-          this.interactions.registerInteractableObject(organStair.footTrigger.group, {
-            id: organStair.footTrigger.id,
-            kind: 'stair',
-            label: organStair.footTrigger.label,
-            openPrompt: 'Ascend Organ Loft Stairs',
-            isActive: true,
-            radiusMeters: 3.0,
-            worldAnchor: organStair.footTrigger.worldAnchor,
-            onInteract: () => {
-              this.enterOrganLoftView(organStair);
-              return {
-                handled: true,
-                id: organStair.footTrigger!.id,
-                kind: 'stair',
-                message: 'Ascended to the West Organ Loft',
-              };
-            },
-          });
-        }
-
-        const pipeOrgan = interiorRig.pipeOrgan;
-        this.interactions.registerInteractableObject(pipeOrgan.organGroup, {
-          id: pipeOrgan.id,
-          kind: 'organ',
-          label: pipeOrgan.label,
-          openPrompt: 'Play Pipe Organ',
-          isActive: true,
-          radiusMeters: 3.5,
-          worldAnchor: pipeOrgan.worldAnchor,
-          onInteract: () => {
-            this.callbacks.onOpenOrganConsole?.(pipeOrgan);
-            return {
-              handled: true,
-              id: pipeOrgan.id,
-              kind: 'organ',
-              message: 'Seated at the 1881 Sanctuary Pipe Organ Console',
-            };
-          },
-        });
-      }
-
-      const belfry = stPatricksCathedralRig.belfry;
-      if (belfry) {
-        for (const bell of [belfry.northBell, belfry.southBell]) {
-          this.interactions.registerInteractableObject(bell.ropeGroup, {
-            id: bell.ropeId,
-            kind: 'bell',
-            label: bell.ropeLabel,
-            openPrompt: 'Pull Bell Rope',
-            isActive: true,
-            radiusMeters: 2.8,
-            worldAnchor: bell.ropeWorldAnchor,
-            onInteract: () => {
-              bell.triggerStrike();
-              this.bellsAudio.ringBell(bell.id);
-              return {
-                handled: true,
-                id: bell.ropeId,
-                kind: 'bell',
-                message: `Tolled ${bell.label}`,
-              };
-            },
-          });
-
-          this.interactions.registerInteractableObject(bell.bellGroup, {
-            id: `stpat_bell_body_${bell.id}`,
-            kind: 'bell',
-            label: bell.label,
-            openPrompt: 'Ring Bronze Bell',
-            isActive: true,
-            radiusMeters: 4.5,
-            worldAnchor: bell.bellWorldAnchor,
-            onInteract: () => {
-              bell.triggerStrike();
-              this.bellsAudio.ringBell(bell.id);
-              return {
-                handled: true,
-                id: `stpat_bell_body_${bell.id}`,
-                kind: 'bell',
-                message: `Tolled ${bell.label}`,
-              };
-            },
-          });
-        }
-
-        const spireStair = belfry.spireStair;
-        this.interactions.registerInteractableObject(spireStair.stairGroup, {
-          id: spireStair.id,
-          kind: 'stair',
-          label: spireStair.label,
-          openPrompt: 'Climb to Spire Overlook',
-          isActive: true,
-          radiusMeters: 2.8,
-          worldAnchor: spireStair.worldAnchor,
-          onInteract: () => {
-            this.enterSpireOverlookView(spireStair);
-            return {
-              handled: true,
-              id: spireStair.id,
-              kind: 'stair',
-              message: 'Climbed to the 22.7 m South Spire Overlook',
-            };
-          },
-        });
-        for (const extraTrigger of [spireStair.footTrigger, spireStair.loftTrigger]) {
-          if (!extraTrigger) continue;
-          this.interactions.registerInteractableObject(extraTrigger.group, {
-            id: extraTrigger.id,
-            kind: 'stair',
-            label: extraTrigger.label,
-            openPrompt: 'Climb to Bell Tower (22.7 m)',
-            isActive: true,
-            radiusMeters: 3.0,
-            worldAnchor: extraTrigger.worldAnchor,
-            onInteract: () => {
-              this.enterSpireOverlookView(spireStair);
-              return {
-                handled: true,
-                id: extraTrigger.id,
-                kind: 'stair',
-                message: 'Climbed to the 22.7 m South Spire Overlook',
-              };
-            },
-          });
-        }
-      }
-    }
-    const stPatricksParishRig = this.heritageShowcase.getStPatricksParishRig();
-    if (stPatricksParishRig) {
-      for (const shutter of stPatricksParishRig.shutters) {
-        this.interactions.registerMultiLeafHingeDoor(
-          {
-            id: shutter.id,
-            kind: 'shutter',
-            label: shutter.label,
-            openPrompt: 'Open Verandah Shutters',
-            closePrompt: 'Close Verandah Shutters',
-            isOpen: shutter.defaultOpen,
-            radiusMeters: 3.4,
-            worldAnchor: shutter.worldAnchor,
-          },
-          shutter.leaves.map((leaf) => ({
-            pivot: leaf.pivot,
-            axis: 'y',
-            closedAngleRad: leaf.closedAngleRad,
-            openAngleRad: leaf.openAngleRad,
-            speedRadPerSec: 3.2,
-          })),
-        );
-      }
-
-      for (const lampSw of stPatricksParishRig.lampSwitches) {
-        const savedSw = this.interactions.registerInteractableObject(lampSw.switchGroup, {
-          id: lampSw.id,
-          kind: 'switch',
-          label: lampSw.label,
-          openPrompt: `Switch On ${lampSw.label}`,
-          closePrompt: `Switch Off ${lampSw.label}`,
-          isActive: lampSw.defaultOn,
-          radiusMeters: 3.6,
-          worldAnchor: lampSw.worldAnchor,
-          onInteract: (rec) => {
-            const next = !rec.isActive;
-            lampSw.setOn(next);
-            return {
-              handled: true,
-              id: rec.id,
-              kind: 'switch',
-              nextActive: next,
-              message: next
-                ? `Switched on ${lampSw.label}`
-                : `Switched off ${lampSw.label}`,
-            };
-          },
-        });
-        lampSw.setOn(Boolean(savedSw.isActive));
-      }
-
-      for (const plaque of stPatricksParishRig.plaques) {
-        this.interactions.registerInteractableObject(plaque.group, {
-          id: plaque.id,
-          kind: 'plaque',
-          label: plaque.title,
-          openPrompt: 'Read Plaque',
-          isActive: true,
-          radiusMeters: 3.4,
-          worldAnchor: plaque.worldAnchor,
-          onInteract: () => {
-            this.callbacks.onOpenHeritagePlaque?.(plaque);
-            return {
-              handled: true,
-              id: plaque.id,
-              kind: 'plaque',
-              message: `${plaque.title} — ${plaque.eraBadge}`,
-            };
-          },
-        });
-      }
-    }
-    const empressRig = this.heritageShowcase.getEmpressInteractiveRig();
-    if (empressRig) {
-      for (const gate of [empressRig.frontGate, empressRig.courtyardGate]) {
-        this.interactions.registerMultiLeafHingeDoor(
-          {
-            id: gate.id,
-            kind: 'gate',
-            label: gate.label,
-            openPrompt: 'Open Gate',
-            closePrompt: 'Close Gate',
-            isOpen: true,
-            radiusMeters: 4.5,
-            colliderId: gate.colliderId,
-            worldAnchor: gate.worldAnchor,
-          },
-          gate.leaves.map((leaf) => ({
-            pivot: leaf.pivot,
-            axis: 'y',
-            closedAngleRad: leaf.closedAngleRad,
-            openAngleRad: leaf.openAngleRad,
-            speedRadPerSec: 2.2,
-          })),
-        );
-      }
-      for (const portalDoor of empressRig.wingPortalDoors) {
-        this.interactions.registerMultiLeafHingeDoor(
-          {
-            id: portalDoor.id,
-            kind: 'door',
-            label: portalDoor.label,
-            openPrompt: 'Open Door',
-            closePrompt: 'Close Door',
-            isOpen: true,
-            radiusMeters: 4.2,
-            colliderId: portalDoor.colliderId,
-            worldAnchor: portalDoor.worldAnchor,
-          },
-          portalDoor.leaves.map((leaf) => ({
-            pivot: leaf.pivot,
-            axis: 'y',
-            closedAngleRad: leaf.closedAngleRad,
-            openAngleRad: leaf.openAngleRad,
-            speedRadPerSec: 2.5,
-          })),
-        );
-      }
-      for (const shutter of empressRig.courtyardShutters) {
-        this.physicsModule.world.register({
-          shape: 'obb',
-          id: shutter.colliderId,
-          group: EMPRESS_SHUTTER_COLLIDER_GROUP,
-          kind: 'gate',
-          cx: shutter.colliderSpec.cx,
-          cz: shutter.colliderSpec.cz,
-          halfW: shutter.colliderSpec.halfW,
-          halfD: shutter.colliderSpec.halfD,
-          yawRadians: shutter.colliderSpec.yawRadians,
-          active: !shutter.defaultOpen,
-        });
-        this.interactions.registerMultiLeafHingeDoor(
-          {
-            id: shutter.id,
-            kind: 'shutter',
-            label: shutter.label,
-            openPrompt: 'Open Shutter',
-            closePrompt: 'Close Shutter',
-            isOpen: shutter.defaultOpen,
-            radiusMeters: 3.1,
-            colliderId: shutter.colliderId,
-            worldAnchor: shutter.worldAnchor,
-          },
-          shutter.leaves.map((leaf) => ({
-            pivot: leaf.pivot,
-            axis: 'y',
-            closedAngleRad: leaf.closedAngleRad,
-            openAngleRad: leaf.openAngleRad,
-            speedRadPerSec: 2.6,
-          })),
-        );
-      }
-      for (const opening of [
-        ...empressRig.outerGalleryOpenings,
-        ...empressRig.pavilionWindows,
-      ]) {
-        this.interactions.registerMultiLeafHingeDoor(
-          {
-            id: opening.id,
-            kind: opening.kind,
-            label: opening.label,
-            openPrompt: opening.kind === 'window' ? 'Open Window' : 'Open Shutter',
-            closePrompt: opening.kind === 'window' ? 'Close Window' : 'Close Shutter',
-            isOpen: opening.defaultOpen,
-            radiusMeters: opening.radiusMeters,
-            worldAnchor: opening.worldAnchor,
-          },
-          opening.leaves.map((leaf) => ({
-            pivot: leaf.pivot,
-            axis: 'y',
-            closedAngleRad: leaf.closedAngleRad,
-            openAngleRad: leaf.openAngleRad,
-            speedRadPerSec: 2.7,
-          })),
-        );
-      }
-      for (const wingElec of empressRig.wingElectricals) {
-        const savedLights = this.interactions.registerInteractableObject(
-          wingElec.lightsSwitch.switchGroup,
-          {
-            id: wingElec.lightsSwitch.id,
-            kind: 'switch',
-            label: wingElec.lightsSwitch.label,
-            openPrompt: 'Turn On Lights',
-            closePrompt: 'Turn Off Lights',
-            isActive: true,
-            radiusMeters: 2.8,
-            worldAnchor: wingElec.lightsSwitch.worldAnchor,
-            onInteract: (rec) => {
-              const next = !rec.isActive;
-              wingElec.lightsSwitch.setPowerOn(next);
-              return {
-                handled: true,
-                id: rec.id,
-                kind: 'switch',
-                nextActive: next,
-                message: `${wingElec.wingLabel} pendant lamps turned ${next ? 'on' : 'off'}`,
-              };
-            },
-          },
-        );
-        wingElec.lightsSwitch.setPowerOn(Boolean(savedLights.isActive));
-
-        const savedFans = this.interactions.registerInteractableObject(
-          wingElec.fansSwitch.switchGroup,
-          {
-            id: wingElec.fansSwitch.id,
-            kind: 'switch',
-            label: wingElec.fansSwitch.label,
-            openPrompt: 'Turn On Fans',
-            closePrompt: 'Turn Off Fans',
-            isActive: true,
-            radiusMeters: 2.8,
-            worldAnchor: wingElec.fansSwitch.worldAnchor,
-            onInteract: (rec) => {
-              const next = !rec.isActive;
-              wingElec.fansSwitch.setPowerOn(next);
-              return {
-                handled: true,
-                id: rec.id,
-                kind: 'switch',
-                nextActive: next,
-                message: `${wingElec.wingLabel} ceiling fans turned ${next ? 'on' : 'off'}`,
-              };
-            },
-          },
-        );
-        wingElec.fansSwitch.setPowerOn(Boolean(savedFans.isActive));
-      }
-      for (const stall of empressRig.stalls) {
-        this.interactions.registerInteractableObject(stall.group, {
-          id: stall.id,
-          kind: 'stall',
-          label: `${stall.tradeName} (${stall.stallNumber})`,
-          openPrompt: 'Open Ledger',
-          isActive: true,
-          radiusMeters: 3.1,
-          worldAnchor: stall.worldAnchor,
-          onInteract: () => {
-            this.callbacks.onOpenStallLedger?.(stall);
-            const topItems = stall.goods
-              .slice(0, 3)
-              .map((g) => `${g.name} (PKR ${g.pricePkr})`)
-              .join(' · ');
-            return {
-              handled: true,
-              id: stall.id,
-              kind: 'stall',
-              message: `${stall.tradeName} — ${stall.vendorName}: ${topItems}`,
-            };
-          },
-        });
-      }
-      const savedSwitch = this.interactions.registerInteractableObject(
-        empressRig.lanternSwitch.switchBoxGroup,
-        {
-          id: empressRig.lanternSwitch.id,
-          kind: 'switch',
-          label: empressRig.lanternSwitch.label,
-          openPrompt: 'Turn On Lantern',
-          closePrompt: 'Turn Off Lantern',
-          isActive: true,
-          radiusMeters: 3.2,
-          worldAnchor: empressRig.lanternSwitch.worldAnchor,
-          onInteract: (rec) => {
-            const next = !rec.isActive;
-            empressRig.lanternSwitch.setPowerOn(next);
-            return {
-              handled: true,
-              id: rec.id,
-              kind: 'switch',
-              nextActive: next,
-              message: `Porte-Cochère Lantern turned ${next ? 'on' : 'off'}`,
-            };
-          },
-        },
-      );
-      empressRig.lanternSwitch.setPowerOn(Boolean(savedSwitch.isActive));
-
-      // Stage 10: Courtyard Benches (sittable overlooking the fountain)
-      for (const bench of empressRig.benches) {
-        this.interactions.registerInteractableObject(bench.group, {
-          id: bench.id,
-          kind: 'bench',
-          label: bench.label,
-          openPrompt: 'Sit on Bench',
-          isActive: true,
-          radiusMeters: 2.9,
-          worldAnchor: bench.worldAnchor,
-          onInteract: () => {
-            this.enterBenchView(bench);
-            return {
-              handled: true,
-              id: bench.id,
-              kind: 'bench',
-              message: `Seated on ${bench.label} overlooking the fountain`,
-            };
-          },
-        });
-      }
-
-      // Stage 10: Engraved Brass Heritage Plaques
-      for (const plaque of empressRig.plaques) {
-        this.interactions.registerInteractableObject(plaque.group, {
-          id: plaque.id,
-          kind: 'plaque',
-          label: plaque.title,
-          openPrompt: 'Read Plaque',
-          isActive: true,
-          radiusMeters: 2.8,
-          worldAnchor: plaque.worldAnchor,
-          onInteract: () => {
-            this.callbacks.onOpenHeritagePlaque?.(plaque);
-            return {
-              handled: true,
-              id: plaque.id,
-              kind: 'plaque',
-              message: `${plaque.title} — ${plaque.eraBadge}`,
-            };
-          },
-        });
-      }
-
-      // Stage 10: Courtyard Fountain Cast-Iron Stopcock Valve
-      const savedFountainValve = this.interactions.registerInteractableObject(
-        empressRig.fountainValve.valveGroup,
-        {
-          id: empressRig.fountainValve.id,
-          kind: 'switch',
-          label: empressRig.fountainValve.label,
-          openPrompt: 'Open Fountain Valve',
-          closePrompt: 'Pause Fountain Jets',
-          isActive: true,
-          radiusMeters: 2.7,
-          worldAnchor: empressRig.fountainValve.worldAnchor,
-          onInteract: (rec) => {
-            const next = !rec.isActive;
-            empressRig.fountainValve.setFlowOn(next);
-            return {
-              handled: true,
-              id: rec.id,
-              kind: 'switch',
-              nextActive: next,
-              message: `Courtyard fountain jets turned ${next ? 'on' : 'off'}`,
-            };
-          },
-        },
-      );
-      empressRig.fountainValve.setFlowOn(Boolean(savedFountainValve.isActive));
-
-      // Stage 10: Clock Tower Courtyard Spiral Staircase -> Upper Vestibule Gallery Overlook
-      const towerStair = empressRig.towerStair;
-      this.interactions.registerInteractableObject(towerStair.stairGroup, {
-        id: towerStair.id,
-        kind: 'stair',
-        label: towerStair.label,
-        openPrompt: 'Ascend Clock Tower',
-        isActive: true,
-        radiusMeters: 3.1,
-        worldAnchor: towerStair.bottomAnchor,
-        onInteract: () => {
-          this.enterTowerGalleryView(towerStair);
-          return {
-            handled: true,
-            id: towerStair.id,
-            kind: 'stair',
-            message: 'Clock Tower Gallery Overlook (8.45 m)',
-          };
-        },
-      });
-
-      if (towerStair.topAnchor) {
-        const topTriggerGroup = new THREE.Group();
-        topTriggerGroup.position.copy(towerStair.topAnchor);
-        towerStair.stairGroup.add(topTriggerGroup);
-        this.interactions.registerInteractableObject(topTriggerGroup, {
-          id: 'empress_tower_stair_down',
-          kind: 'stair',
-          label: 'Clock Tower Vestibule Terrace',
-          openPrompt: 'Descend to Courtyard',
-          isActive: true,
-          radiusMeters: 3.0,
-          worldAnchor: towerStair.topAnchor,
-          onInteract: () => {
-            this.exitViewpoint();
-            this.explorer.resetPosition(
-              towerStair.groundReturnWorldPos.x,
-              towerStair.groundReturnWorldPos.z,
-              0,
-              towerStair.groundReturnWorldPos.y,
-            );
-            this.cameraController.setMode('thirdPerson');
-            this.cameraController.resetThirdPersonBehind(0, 0.28, 6.8);
-            return {
-              handled: true,
-              id: 'empress_tower_stair_down',
-              kind: 'stair',
-              message: 'Descended to Courtyard Paving',
-            };
-          },
-        });
-      }
-    }
+    registerSaddarLandmarksAndInteractions(dataset, this.navState, {
+      physicsModule: this.physicsModule,
+      interactions: this.interactions,
+      heritageShowcase: this.heritageShowcase,
+      explorer: this.explorer,
+      cameraController: this.cameraController,
+      bellsAudio: this.bellsAudio,
+      enterBenchView: (bench, seatKind, actionLabel) =>
+        this.enterBenchView(bench, seatKind, actionLabel),
+      enterTowerGalleryView: (stair) => this.enterTowerGalleryView(stair),
+      enterOrganLoftView: (stair) => this.enterOrganLoftView(stair),
+      enterSpireOverlookView: (stair) => this.enterSpireOverlookView(stair),
+      enterStAndrewsBelfryView: (belfry) => this.enterStAndrewsBelfryView(belfry),
+      exitViewpoint: () => this.exitViewpoint(),
+      clearActiveBelfrySource: () => this.viewpoints.clearActiveBelfrySource(),
+      clearViewpointOverlay: () => this.callbacks.onViewpointChange?.(null),
+      onOpenStallLedger: (stall) => this.callbacks.onOpenStallLedger?.(stall),
+      onOpenHeritagePlaque: (plaque) => this.callbacks.onOpenHeritagePlaque?.(plaque),
+      onOpenOrganConsole: (organ) => this.callbacks.onOpenOrganConsole?.(organ),
+    });
 
     await this.yieldFrame();
     if (this.disposed) return null;
@@ -1427,31 +526,21 @@ export class GameEngine {
   }
 
   public setVirtualMoveInput(forward: number, strafe: number): void {
-    this.virtualMoveForward = THREE.MathUtils.clamp(forward, -1, 1);
-    this.virtualMoveStrafe = THREE.MathUtils.clamp(strafe, -1, 1);
+    this.input.setVirtualMoveInput(forward, strafe);
   }
 
   public setVirtualSprint(active: boolean): void {
-    this.virtualSprint = active;
+    this.input.setVirtualSprint(active);
   }
 
   public applyZoomStep(deltaY: number): void {
     if (this.playState !== 'playing') return;
-    if (this.activeViewpoint) {
-      applyViewpointZoomDelta(this.activeViewpoint.camState, deltaY);
+    const viewpointCam = this.viewpoints.getActiveCamState();
+    if (viewpointCam) {
+      applyViewpointZoomDelta(viewpointCam, deltaY);
       return;
     }
     this.cameraController.applyZoomDelta(deltaY);
-  }
-
-  private clearAllTransientInputs(): void {
-    this.keysDown.clear();
-    this.activeCanvasPointers.clear();
-    this.primaryPointerId = null;
-    this.isDraggingLook = false;
-    this.lastPinchDistance = null;
-    this.virtualMoveForward = 0;
-    this.virtualMoveStrafe = 0;
   }
 
   public setPlayState(nextState: EnginePlayState): void {
@@ -1459,8 +548,8 @@ export class GameEngine {
     this.playState = nextState;
 
     if (nextState === 'title') {
-      this.clearAllTransientInputs();
-      this.virtualSprint = false;
+      this.input.clearAllTransientInputs();
+      this.input.resetVirtualSprint();
       this.setSurveyMode(false);
       this.cameraController.setMode('tour');
       this.environment.setSurveyFogOverride(false);
@@ -1472,7 +561,7 @@ export class GameEngine {
       );
       this.worldManager.updateStreaming(0, 0, true);
     } else if (nextState === 'playing') {
-      this.clearAllTransientInputs();
+      this.input.clearAllTransientInputs();
       if (prev === 'title' || prev === 'loading') {
         this.cameraController.resetThirdPersonBehind(
           KARACHI_WORLD_CONFIG.defaultSpawn.yawRadians,
@@ -1483,7 +572,7 @@ export class GameEngine {
       }
       this.lastTickMs = performance.now();
     } else if (nextState === 'paused') {
-      this.clearAllTransientInputs();
+      this.input.clearAllTransientInputs();
     }
 
     this.emitTelemetry();
@@ -1503,6 +592,7 @@ export class GameEngine {
       : Math.min(window.devicePixelRatio || 1, profile.maxPixelRatio);
     this.renderer.setPixelRatio(pixelRatio);
     this.renderer.shadowMap.enabled = profile.shadowsEnabled;
+    this.renderer.shadowMap.needsUpdate = true;
 
     const maxAniso = this.renderer.capabilities.getMaxAnisotropy();
     const effectiveAniso = isConstrained
@@ -1768,164 +858,46 @@ export class GameEngine {
     seatKind: 'bench' | 'pew' | 'kneeler' = 'bench',
     actionLabel: string = 'Stand Up',
   ): void {
-    const dx = bench.lookAtWorldPos.x - bench.seatWorldPos.x;
-    const dz = bench.lookAtWorldPos.z - bench.seatWorldPos.z;
-    const lookYaw = Math.atan2(-dx, -dz);
-    this.activeViewpoint = {
-      info: {
-        kind: seatKind,
-        label: bench.label,
-        actionLabel,
-      },
-      camState: createViewpointCameraState(
-        seatKind,
-        bench.seatWorldPos,
-        bench.lookAtWorldPos,
-      ),
-      returnPos: {
-        x: bench.standReturnWorldPos.x,
-        z: bench.standReturnWorldPos.z,
-        yaw: lookYaw,
-      },
-    };
-    this.interactions.store.setFocus(null);
-    this.callbacks.onViewpointChange?.(this.activeViewpoint.info);
+    this.viewpoints.enterBenchView(bench, seatKind, actionLabel);
   }
 
   public enterTowerGalleryView(towerStair: EmpressTowerStairRig): void {
-    const dx = towerStair.galleryLookAtWorldPos.x - towerStair.galleryWorldPos.x;
-    const dz = towerStair.galleryLookAtWorldPos.z - towerStair.galleryWorldPos.z;
-    const lookYaw = Math.atan2(-dx, -dz);
-    
-    // Place explorer directly on top of the Clock Tower Vestibule Terrace in full thirdPerson walking mode
-    const terraceY = towerStair.galleryWorldPos.y - 1.55;
-    this.explorer.resetPosition(
-      towerStair.galleryWorldPos.x,
-      towerStair.galleryWorldPos.z,
-      lookYaw,
-      terraceY,
-    );
-    this.cameraController.setMode('thirdPerson');
-    this.cameraController.resetThirdPersonBehind(lookYaw, 0.28, 6.8);
-    this.activeViewpoint = null;
-    this.interactions.store.setFocus(null);
-    this.callbacks.onViewpointChange?.(null);
+    this.viewpoints.enterTowerGalleryView(towerStair);
   }
 
   public enterOrganLoftView(stair: StPatricksOrganLoftStairRig): void {
-    const dx = stair.loftLookAtWorldPos.x - stair.loftWorldPos.x;
-    const dz = stair.loftLookAtWorldPos.z - stair.loftWorldPos.z;
-    const lookYaw = Math.atan2(-dx, -dz);
-    this.activeViewpoint = {
-      info: {
-        kind: 'organ_loft',
-        label: 'West Organ Loft · 5.3 m',
-        actionLabel: 'Descend to Narthex',
-        secondaryAction: {
-          keyHint: 'G',
-          label: 'Play Pipe Organ',
-        },
-      },
-      camState: createViewpointCameraState(
-        'organ_loft',
-        stair.loftWorldPos,
-        stair.loftLookAtWorldPos,
-      ),
-      returnPos: {
-        x: stair.groundReturnWorldPos.x,
-        z: stair.groundReturnWorldPos.z,
-        yaw: lookYaw,
-      },
-    };
-    this.interactions.store.setFocus(null);
-    this.callbacks.onViewpointChange?.(this.activeViewpoint.info);
+    this.viewpoints.enterOrganLoftView(stair);
   }
 
   public openActiveCathedralOrgan(): boolean {
-    const organ = this.heritageShowcase.getStPatricksCathedralRig()?.interior?.pipeOrgan;
-    if (!organ) return false;
-    this.callbacks.onOpenOrganConsole?.(organ);
-    return true;
+    return this.viewpoints.openActiveCathedralOrgan();
   }
 
   public setOrganVoiceActivity(level: number): void {
-    const organ = this.heritageShowcase.getStPatricksCathedralRig()?.interior?.pipeOrgan;
-    organ?.setVoiceActivity(level);
+    this.viewpoints.setOrganVoiceActivity(level);
   }
 
   public setUiModalActive(active: boolean): void {
     this.uiModalActive = active;
     if (active) {
-      this.clearAllTransientInputs();
+      this.input.clearAllTransientInputs();
     }
   }
 
   public enterSpireOverlookView(stair: StPatricksSpireStairRig): void {
-    const dx = stair.overlookLookAtWorldPos.x - stair.overlookWorldPos.x;
-    const dz = stair.overlookLookAtWorldPos.z - stair.overlookWorldPos.z;
-    const lookYaw = Math.atan2(-dx, -dz);
-    this.activeViewpoint = {
-      info: {
-        kind: 'spire_overlook',
-        label: 'South Spire Overlook · 23.6 m',
-        actionLabel: 'Descend to Narthex',
-        secondaryAction: {
-          keyHint: 'B',
-          label: 'Peal Twin Bells',
-          subtitle: 'North & South Bronze Bells',
-        },
-      },
-      camState: createViewpointCameraState(
-        'spire_overlook',
-        stair.overlookWorldPos,
-        stair.overlookLookAtWorldPos,
-      ),
-      returnPos: {
-        x: stair.groundReturnWorldPos.x,
-        z: stair.groundReturnWorldPos.z,
-        yaw: lookYaw,
-      },
-    };
-    this.interactions.store.setFocus(null);
-    this.callbacks.onViewpointChange?.(this.activeViewpoint.info);
+    this.viewpoints.enterSpireOverlookView(stair);
+  }
+
+  public enterStAndrewsBelfryView(belfry: StAndrewsBelfryBellRig): void {
+    this.viewpoints.enterStAndrewsBelfryView(belfry);
   }
 
   public ringCathedralTwinPeal(): boolean {
-    const belfry = this.heritageShowcase.getStPatricksCathedralRig()?.belfry;
-    if (!belfry) return false;
-    this.bellsAudio.ringTwinPeal((bellId) => {
-      if (bellId === 'north_bourdon') {
-        belfry.northBell.triggerStrike();
-      } else {
-        belfry.southBell.triggerStrike();
-      }
-    });
-    return true;
+    return this.viewpoints.ringCathedralTwinPeal();
   }
 
   public exitViewpoint(): void {
-    if (!this.activeViewpoint) return;
-    const ret = this.activeViewpoint.returnPos;
-    this.activeViewpoint = null;
-    if (Math.abs(this.cameraController.camera.fov - DEFAULT_CAMERA_FOV) > 0.01) {
-      this.cameraController.camera.fov = DEFAULT_CAMERA_FOV;
-      this.cameraController.camera.updateProjectionMatrix();
-    }
-    const ctkElev = this.christTheKingFrame
-      ? sampleChristTheKingElevation(ret.x, ret.z, this.christTheKingFrame)
-      : 0;
-    const catElev = this.stPatricksCathedralFrame
-      ? sampleStPatricksCathedralElevation(ret.x, ret.z, 0, this.stPatricksCathedralFrame)
-      : 0;
-    const retElev =
-      this.christTheKingFrame || this.stPatricksCathedralFrame
-        ? Math.max(ctkElev, catElev)
-        : undefined;
-    this.explorer.resetPosition(ret.x, ret.z, ret.yaw, retElev);
-    if (this.cameraController.getMode() === 'thirdPerson') {
-      this.cameraController.resetThirdPersonBehind(ret.yaw);
-    }
-    this.callbacks.onViewpointChange?.(null);
+    this.viewpoints.exitViewpoint();
   }
 
   public resetExplorerToOrigin(): void {
@@ -2000,272 +972,6 @@ export class GameEngine {
     this.cameraController.clearInspectView();
   }
 
-  private bindEvents(): void {
-    const canvas = this.renderer.domElement;
-
-    this.resizeObserver = new ResizeObserver(() => {
-      if (this.disposed) return;
-      const w = Math.max(1, this.container.clientWidth);
-      const h = Math.max(1, this.container.clientHeight);
-      this.cameraController.setAspect(w / h);
-      this.renderer.setSize(w, h);
-      this.postProcessing.setSize(w, h, this.renderer.getPixelRatio());
-    });
-    this.resizeObserver.observe(this.container);
-
-    canvas.addEventListener('webglcontextlost', this.handleContextLost);
-    canvas.addEventListener('webglcontextrestored', this.handleContextRestored);
-    canvas.addEventListener('pointerdown', this.handlePointerDown);
-    canvas.addEventListener('contextmenu', this.handleContextMenu);
-    canvas.addEventListener('wheel', this.handleWheel, { passive: true });
-
-    window.addEventListener('pointermove', this.handlePointerMove);
-    window.addEventListener('pointerup', this.handlePointerUp);
-    window.addEventListener('pointercancel', this.handlePointerCancel);
-    window.addEventListener('keydown', this.handleKeyDown);
-    window.addEventListener('keyup', this.handleKeyUp);
-    window.addEventListener('blur', this.handleWindowBlur);
-    document.addEventListener('visibilitychange', this.handleVisibilityChange);
-  }
-
-  private handleContextMenu = (event: MouseEvent): void => {
-    if (this.cameraController.getMode() === 'overhead') {
-      event.preventDefault();
-    }
-  };
-
-  private handleContextLost = (event: Event): void => {
-    event.preventDefault();
-    this.contextLost = true;
-    this.callbacks.onContextLostChange(true);
-  };
-
-  private handleContextRestored = (): void => {
-    this.contextLost = false;
-    this.callbacks.onContextLostChange(false);
-  };
-
-  private computeTwoPointerDistance(): number | null {
-    if (this.activeCanvasPointers.size < 2) return null;
-    const pts = Array.from(this.activeCanvasPointers.values());
-    return Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
-  }
-
-  private handlePointerDown = (event: PointerEvent): void => {
-    if (this.playState !== 'playing') return;
-    if (event.pointerType === 'mouse' && event.button !== 0 && event.button !== 2) return;
-
-    this.activeCanvasPointers.set(event.pointerId, {
-      x: event.clientX,
-      y: event.clientY,
-    });
-
-    if (this.activeCanvasPointers.size === 1) {
-      this.primaryPointerId = event.pointerId;
-      this.isDraggingLook = true;
-      this.activePointerButton = event.button;
-      this.pointerDownX = event.clientX;
-      this.pointerDownY = event.clientY;
-      this.lastPointerX = event.clientX;
-      this.lastPointerY = event.clientY;
-      this.pointerTravelPx = 0;
-      this.lastPinchDistance = null;
-    } else if (this.activeCanvasPointers.size >= 2) {
-      this.lastPinchDistance = this.computeTwoPointerDistance();
-      this.pointerTravelPx = 999; // Suppress click-pick after pinch gesture
-    }
-  };
-
-  private handlePointerMove = (event: PointerEvent): void => {
-    if (this.playState !== 'playing') return;
-    if (!this.activeCanvasPointers.has(event.pointerId)) return;
-
-    this.activeCanvasPointers.set(event.pointerId, {
-      x: event.clientX,
-      y: event.clientY,
-    });
-
-    if (this.activeCanvasPointers.size >= 2) {
-      const nextDist = this.computeTwoPointerDistance();
-      if (nextDist !== null && this.lastPinchDistance !== null) {
-        const delta = this.lastPinchDistance - nextDist;
-        if (this.activeViewpoint) {
-          applyViewpointZoomDelta(this.activeViewpoint.camState, delta * 2.2);
-        } else {
-          this.cameraController.applyZoomDelta(delta * 2.2);
-        }
-      }
-      this.lastPinchDistance = nextDist;
-      return;
-    }
-
-    if (!this.isDraggingLook || event.pointerId !== this.primaryPointerId) return;
-    const dx = event.clientX - this.lastPointerX;
-    const dy = event.clientY - this.lastPointerY;
-    this.lastPointerX = event.clientX;
-    this.lastPointerY = event.clientY;
-    this.pointerTravelPx += Math.hypot(dx, dy);
-
-    if (this.activeViewpoint) {
-      if (this.activePointerButton === 2 || event.shiftKey) {
-        panViewpointByScreenDelta(this.activeViewpoint.camState, dx, dy);
-      } else {
-        applyViewpointLookDelta(
-          this.activeViewpoint.camState,
-          dx,
-          dy,
-          this.settings.cameraSensitivity,
-        );
-      }
-      return;
-    }
-
-    if (this.cameraController.getMode() === 'overhead') {
-      if (this.activePointerButton === 0) {
-        this.cameraController.panOverheadByScreenDelta(dx, dy);
-      } else {
-        this.cameraController.applyLookDelta(dx, dy);
-      }
-      return;
-    }
-
-    this.cameraController.applyLookDelta(dx, dy);
-  };
-
-  private handlePointerUp = (event: PointerEvent): void => {
-    const hadPointer = this.activeCanvasPointers.delete(event.pointerId);
-    if (!hadPointer) return;
-
-    const wasPrimary = event.pointerId === this.primaryPointerId;
-    const wasDragging = this.isDraggingLook && wasPrimary;
-    const totalTravel = this.pointerTravelPx;
-    const button = this.activePointerButton;
-    this.lastPinchDistance = null;
-
-    if (this.activeCanvasPointers.size === 1) {
-      const [remId, remPos] = Array.from(this.activeCanvasPointers.entries())[0];
-      this.primaryPointerId = remId;
-      this.lastPointerX = remPos.x;
-      this.lastPointerY = remPos.y;
-      this.isDraggingLook = true;
-    } else if (this.activeCanvasPointers.size === 0) {
-      this.primaryPointerId = null;
-      this.isDraggingLook = false;
-    }
-
-    if (
-      wasDragging &&
-      button === 0 &&
-      totalTravel <= 6 &&
-      this.playState === 'playing' &&
-      !this.activeViewpoint
-    ) {
-      if (this.cameraController.getMode() === 'overhead') {
-        this.pickSurveyFeatureAtScreenPos(event.clientX, event.clientY);
-      } else {
-        this.explorer.getPosition(_explorerPos);
-        this.interactions.pickAndTriggerAtScreenPos(
-          event.clientX,
-          event.clientY,
-          this.cameraController.camera,
-          this.renderer.domElement,
-          _explorerPos,
-        );
-      }
-    }
-  };
-
-  private handlePointerCancel = (event: PointerEvent): void => {
-    this.activeCanvasPointers.delete(event.pointerId);
-    this.lastPinchDistance = null;
-    if (this.activeCanvasPointers.size === 0) {
-      this.primaryPointerId = null;
-      this.isDraggingLook = false;
-    }
-  };
-
-  private pickSurveyFeatureAtScreenPos(clientX: number, clientY: number): void {
-    const dataset = this.mapModule.getProcessedDataset();
-    if (!dataset) return;
-
-    const rect = this.renderer.domElement.getBoundingClientRect();
-    if (rect.width <= 0 || rect.height <= 0) return;
-
-    _ndcPointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
-    _ndcPointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
-
-    _pickRaycaster.setFromCamera(_ndcPointer, this.cameraController.camera);
-    const hit = _pickRaycaster.ray.intersectPlane(_groundPlane, _groundHit);
-    if (!hit) return;
-
-    const picked = pickProcessedFeatureAtPoint(
-      dataset,
-      hit.x,
-      hit.z,
-      this.surveyLayers,
-      this.cameraController.getOverheadAltitude(),
-    );
-
-    this.selectedFeature = picked;
-    this.surveyRenderer.setSelectedFeature(picked);
-    this.callbacks.onSurveyFeatureSelected?.(picked);
-  }
-
-  private handleWheel = (event: WheelEvent): void => {
-    if (this.playState !== 'playing') return;
-    if (this.activeViewpoint) {
-      applyViewpointZoomDelta(this.activeViewpoint.camState, event.deltaY);
-      return;
-    }
-    this.cameraController.applyZoomDelta(event.deltaY);
-  };
-
-  private handleKeyDown = (event: KeyboardEvent): void => {
-    if (
-      event.target instanceof HTMLInputElement ||
-      event.target instanceof HTMLTextAreaElement
-    ) {
-      return;
-    }
-
-    if (this.uiModalActive) {
-      return;
-    }
-
-    if (!this.activeViewpoint) {
-      if (event.code === 'KeyV' && !event.repeat && this.playState === 'playing') {
-        this.toggleCameraView();
-        return;
-      }
-
-      if (event.code === 'KeyM' && !event.repeat && this.playState === 'playing') {
-        this.toggleSurveyMode();
-        return;
-      }
-
-      if (event.code === 'KeyE' && !event.repeat && this.playState === 'playing') {
-        this.interactions.triggerFocused();
-        return;
-      }
-    }
-
-    this.keysDown.add(event.code);
-  };
-
-  private handleKeyUp = (event: KeyboardEvent): void => {
-    this.keysDown.delete(event.code);
-  };
-
-  private handleWindowBlur = (): void => {
-    this.clearAllTransientInputs();
-  };
-
-  private handleVisibilityChange = (): void => {
-    if (document.hidden) {
-      this.clearAllTransientInputs();
-    }
-  };
-
   private startLoop(): void {
     const tick = () => {
       if (this.disposed) return;
@@ -2281,36 +987,20 @@ export class GameEngine {
 
       if (!this.contextLost) {
         if (this.playState === 'playing') {
-          const kbForward =
-            (this.keysDown.has('KeyW') || this.keysDown.has('ArrowUp') ? 1 : 0) -
-            (this.keysDown.has('KeyS') || this.keysDown.has('ArrowDown') ? 1 : 0);
-          const kbStrafe =
-            (this.keysDown.has('KeyD') || this.keysDown.has('ArrowRight') ? 1 : 0) -
-            (this.keysDown.has('KeyA') || this.keysDown.has('ArrowLeft') ? 1 : 0);
-
-          const forward = THREE.MathUtils.clamp(kbForward + this.virtualMoveForward, -1, 1);
-          const strafe = THREE.MathUtils.clamp(kbStrafe + this.virtualMoveStrafe, -1, 1);
+          const { forward, strafe, sprint, upDown } = this.input.sampleMovementAxes();
 
           let anchorX = _explorerPos.x;
           let anchorZ = _explorerPos.z;
           let activeViewLookTarget: THREE.Vector3 | null = null;
-          if (this.activeViewpoint) {
+          const steppedView = this.viewpoints.stepActiveViewpoint(
+            { forward, strafe, upDown, sprint },
+            dt,
+          );
+          if (steppedView) {
             this.explorer.getPosition(_explorerPos);
-            const sprint =
-              this.virtualSprint ||
-              this.keysDown.has('ShiftLeft') ||
-              this.keysDown.has('ShiftRight');
-            const upDown =
-              (this.keysDown.has('Space') || this.keysDown.has('KeyR') ? 1 : 0) -
-              (this.keysDown.has('KeyC') || this.keysDown.has('KeyF') ? 1 : 0);
-            const stepped = stepViewpointMovement(
-              this.activeViewpoint.camState,
-              { forward, strafe, upDown, sprint },
-              dt,
-            );
-            activeViewLookTarget = stepped.lookTarget;
-            anchorX = this.activeViewpoint.camState.camPos.x;
-            anchorZ = this.activeViewpoint.camState.camPos.z;
+            activeViewLookTarget = steppedView.lookTarget;
+            anchorX = steppedView.anchorX;
+            anchorZ = steppedView.anchorZ;
           } else if (this.cameraController.getMode() === 'overhead') {
             this.cameraController.panOverheadByInput(forward, strafe, dt);
             const focus = this.cameraController.getOverheadFocus();
@@ -2319,53 +1009,35 @@ export class GameEngine {
             anchorZ = focus.z;
             this.explorer.getPosition(_explorerPos);
           } else {
-            const sprint =
-              this.virtualSprint ||
-              this.keysDown.has('ShiftLeft') ||
-              this.keysDown.has('ShiftRight');
-
             this.explorer.getPosition(_explorerPos);
             const curExplorerY = _explorerPos.y;
-            const isEmpressStairClimb =
-              this.empressMarketFrame !== null &&
-              isOnEmpressSpiralStairClimb(_explorerPos.x, _explorerPos.z, curExplorerY, this.empressMarketFrame);
-
-            const effectiveForward = isEmpressStairClimb ? forward * 0.38 : forward;
-            const effectiveStrafe = isEmpressStairClimb ? strafe * 0.38 : strafe;
-            const effectiveSprint = isEmpressStairClimb ? false : sprint;
+            const climbScale = getLandmarkClimbMovementScale(
+              _explorerPos.x,
+              _explorerPos.z,
+              curExplorerY,
+              this.navState,
+            );
 
             this.explorer.update(
               dt,
-              { forward: effectiveForward, strafe: effectiveStrafe, sprint: effectiveSprint },
+              {
+                forward: forward * climbScale.scale,
+                strafe: strafe * climbScale.scale,
+                sprint: climbScale.disableSprint ? false : sprint,
+              },
               this.cameraController.getYaw(),
               KARACHI_WORLD_CONFIG.playableWidthMeters * 0.5,
               (x, z, radius) => {
-                if (this.empressMarketFrame) {
-                  const elev = this.explorer.root.position.y;
-                  const elevatedPos = resolveEmpressMarketElevatedPosition(x, z, elev, this.empressMarketFrame);
-                  if (elevatedPos !== null && elev > 1.05) {
-                    return elevatedPos;
-                  }
-                }
+                const elevated = resolveElevatedLandmarkPosition(
+                  x,
+                  z,
+                  this.explorer.root.position.y,
+                  this.navState,
+                );
+                if (elevated !== null) return elevated;
                 return this.physicsModule.resolveExplorerPosition(x, z, radius);
               },
-              (x, z) => {
-                const ctkY = this.christTheKingFrame
-                  ? sampleChristTheKingElevation(x, z, this.christTheKingFrame)
-                  : 0;
-                const catY = this.stPatricksCathedralFrame
-                  ? sampleStPatricksCathedralElevation(
-                      x,
-                      z,
-                      curExplorerY,
-                      this.stPatricksCathedralFrame,
-                    )
-                  : 0;
-                const empY = this.empressMarketFrame
-                  ? sampleEmpressMarketElevation(x, z, curExplorerY, this.empressMarketFrame)
-                  : 0;
-                return Math.max(ctkY, catY, empY);
-              },
+              (x, z) => sampleAllLandmarkElevations(x, z, curExplorerY, this.navState),
             );
             this.physicsModule.step(dt);
 
@@ -2382,24 +1054,14 @@ export class GameEngine {
             anchorX = _explorerPos.x;
             anchorZ = _explorerPos.z;
           }
+
           const nightFactor = this.environment.getAtmosphereState().nightFactor;
           this.landmarks.update(elapsed);
           this.heritageShowcase.update(elapsed, nightFactor);
           this.urbanPropsRenderer.update(elapsed, nightFactor);
-          if (this.activeViewpoint && activeViewLookTarget) {
-            this.interactions.store.setFocus(null);
-            this.cameraController.camera.position.copy(
-              this.activeViewpoint.camState.camPos,
-            );
-            this.cameraController.camera.lookAt(activeViewLookTarget);
-            if (
-              Math.abs(
-                this.cameraController.camera.fov - this.activeViewpoint.camState.fov,
-              ) > 0.02
-            ) {
-              this.cameraController.camera.fov = this.activeViewpoint.camState.fov;
-              this.cameraController.camera.updateProjectionMatrix();
-            }
+
+          if (activeViewLookTarget) {
+            this.viewpoints.applyActiveViewpointCamera(activeViewLookTarget);
           } else if (this.cameraController.getMode() !== 'overhead') {
             this.interactions.update(dt, _explorerPos, this.cameraController.camera);
             this.cameraController.update(dt, _explorerPos);
@@ -2530,24 +1192,9 @@ export class GameEngine {
     cancelAnimationFrame(this.frameId);
     clearTimeout(this.frameId);
 
-    this.resizeObserver?.disconnect();
-    this.resizeObserver = null;
+    this.input.dispose();
 
     const canvas = this.renderer.domElement;
-    canvas.removeEventListener('webglcontextlost', this.handleContextLost);
-    canvas.removeEventListener('webglcontextrestored', this.handleContextRestored);
-    canvas.removeEventListener('pointerdown', this.handlePointerDown);
-    canvas.removeEventListener('contextmenu', this.handleContextMenu);
-    canvas.removeEventListener('wheel', this.handleWheel);
-
-    window.removeEventListener('pointermove', this.handlePointerMove);
-    window.removeEventListener('pointerup', this.handlePointerUp);
-    window.removeEventListener('pointercancel', this.handlePointerCancel);
-    window.removeEventListener('keydown', this.handleKeyDown);
-    window.removeEventListener('keyup', this.handleKeyUp);
-    window.removeEventListener('blur', this.handleWindowBlur);
-    document.removeEventListener('visibilitychange', this.handleVisibilityChange);
-
     this.streetscapeRenderer.dispose();
     this.heritageShowcase.dispose();
     this.bellsAudio.dispose();

@@ -4,6 +4,7 @@ import type { EngineTelemetry } from '../engine/GameEngine';
 
 interface GameHudProps {
   telemetry: EngineTelemetry;
+  showFpsCounter: boolean;
   showDebugInfo: boolean;
   surveyModeActive: boolean;
   atmosphereOpen: boolean;
@@ -18,6 +19,7 @@ interface GameHudProps {
 
 export const GameHud: React.FC<GameHudProps> = ({
   telemetry,
+  showFpsCounter,
   showDebugInfo,
   surveyModeActive,
   atmosphereOpen,
@@ -153,6 +155,17 @@ export const GameHud: React.FC<GameHudProps> = ({
               <Pause className="h-4 w-4" aria-hidden="true" />
             </button>
           </div>
+
+          {showFpsCounter && !surveyModeActive && (
+            <div
+              data-testid="fps-counter-badge"
+              className="pointer-events-auto flex items-center gap-2 rounded-md border border-[#C8A97E]/35 px-3 py-1 font-mono text-xs text-[#E8DFD1] tabular-nums"
+              style={{ backgroundColor: 'rgba(20, 21, 23, 0.88)' }}
+            >
+              <span className="font-semibold text-[#E5A93C]">{telemetry.fps} FPS</span>
+              <span className="text-[#9A948A]">{telemetry.frameMs} ms</span>
+            </div>
+          )}
 
           {showDebugInfo && !surveyModeActive && (
             <div

@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { createBoxGeometryWorldUV } from './polygonGeometry';
 import type { StAndrewsMaterialBundle } from './StAndrewsMaterials';
+import type { StAndrewsDoorLeafRig } from './StAndrewsPorchBuilder';
+import { ST_ANDREWS_TOWER_STAIR_SPEC } from './stAndrewsColliders';
 
 export interface StAndrewsTowerSpec {
   /** Center X (local U in kirkFrame, +X = ENE). */
@@ -76,6 +78,8 @@ export interface StAndrewsTowerBuildResult {
   group: THREE.Group;
   geometries: THREE.BufferGeometry[];
   spec: StAndrewsTowerSpec;
+  bellPivot: THREE.Group;
+  towerDoorLeaves: StAndrewsDoorLeafRig[];
 }
 
 /** Tri-planar meter-scaled box UV mapping so Gizri sandstone courses stay horizontal everywhere. */
@@ -599,13 +603,32 @@ export function buildStAndrewsTower(
   waterTable.position.set(0, spec.plinthTopY + 0.06, 0);
   baseGroup.add(waterTable);
 
-  // Dark inner shadow core inside the lower chamber so recessed lancets & doorway show deep darkness
-  const lowerCoreGeo = trackGeo(
-    createBoxGeometryWorldUV(spec.baseWidthU - wallT * 1.9, spec.lowerShaftTopY - 0.5, spec.baseDepthZ - wallT * 1.9, 0.3),
+  // Hollow tower vestibule stone floor pad at plinth top (y = 1.08 m) — NO solid lowerCore blocking the stairs!
+  const vestFloorGeo = trackGeo(
+    createBoxGeometryWorldUV(spec.baseWidthU - wallT * 1.4, 0.24, spec.baseDepthZ - wallT * 1.4, 0.26),
   );
-  const lowerCore = makeMesh(lowerCoreGeo, materials.interiorShadow, `${idPrefix}_tower_lower_core`, false);
-  lowerCore.position.set(0, (spec.lowerShaftTopY - 0.5) * 0.5 + 0.2, 0);
-  baseGroup.add(lowerCore);
+  const vestFloor = makeMesh(vestFloorGeo, materials.plinthStone, `${idPrefix}_tower_vestibule_floor`, false);
+  vestFloor.position.set(0, spec.plinthTopY - 0.12, 0);
+  baseGroup.add(vestFloor);
+
+  // Subtle carved sandstone entry steps on the East outer flank rising cleanly 0.00 -> 1.08 m to the arched door
+  const stairSpec = ST_ANDREWS_TOWER_STAIR_SPEC;
+  const entryStepsGrp = new THREE.Group();
+  entryStepsGrp.name = `${idPrefix}_tower_east_steps`;
+  entryStepsGrp.position.set(hw, 0, stairSpec.doorOffsetV);
+  towerRoot.add(entryStepsGrp);
+  const stepCount = 5;
+  const stepRun = stairSpec.outerStepRun / stepCount;
+  const stepRise = spec.plinthTopY / stepCount;
+  for (let i = 0; i < stepCount; i++) {
+    const sh = spec.plinthTopY - i * stepRise;
+    const sGeo = trackGeo(createBoxGeometryWorldUV(stepRun + 0.08, sh, stairSpec.doorWidth + 0.62 - i * 0.04, 0.3));
+    const stepMesh = makeMesh(sGeo, materials.plinthStone, `${idPrefix}_tower_east_step_${i}`, castShadows);
+    stepMesh.position.set((i + 0.5) * stepRun, sh * 0.5, 0);
+    entryStepsGrp.add(stepMesh);
+  }
+
+  const towerDoorLeaves: StAndrewsDoorLeafRig[] = [];
 
   // Shared helpers for placing a pierced wall facing one of the 4 cardinal directions
   const addLowerPiercedWall = (
@@ -679,6 +702,32 @@ export function buildStAndrewsTower(
         slats.instanceMatrix.needsUpdate = true;
         slats.computeBoundingSphere();
         wallGrp.add(slats);
+      } else if (name === 'lower_east' && idx === 0) {
+        // Jamb-hinged double teak arched tower doors opening inward into the hollow spiral-stair vestibule!
+        const halfW = (op.w - 0.06) * 0.5;
+        const leafH = op.springY - op.sillY + 0.15;
+        const leafGeo = trackGeo(createBoxGeometryWorldUV(halfW, leafH, 0.075, 0.45));
+        const strapGeo = trackGeo(createBoxGeometryWorldUV(halfW * 0.72, 0.055, 0.095, 0.5));
+        const archLeafGeo = trackGeo(createPointedArchPanelGeo(op.w * 0.5 - 0.04, 0, op.apexY - op.springY - 0.25, op.apexY - op.springY - 0.04, 0.07, 6));
+        for (const isLeft of [true, false]) {
+          const hingeX = op.cx + (isLeft ? -op.w * 0.5 + 0.03 : op.w * 0.5 - 0.03);
+          const pivot = new THREE.Group();
+          pivot.name = `${idPrefix}_tower_door_leaf_${isLeft ? 'n' : 's'}`;
+          pivot.position.set(hingeX, op.sillY, -0.44);
+          const offsetX = isLeft ? halfW * 0.5 : -halfW * 0.5;
+          const panel = makeMesh(leafGeo, materials.porchTimberDoor, `${pivot.name}_panel`, false);
+          panel.position.set(offsetX, leafH * 0.5, 0);
+          const strap = makeMesh(strapGeo, materials.leadCameMetal, `${pivot.name}_strap`, false);
+          strap.position.set(offsetX, leafH * 0.28, 0);
+          const topCap = makeMesh(archLeafGeo, materials.porchTimberDoor, `${pivot.name}_head`, false);
+          topCap.position.set(offsetX, leafH - 0.08, 0);
+          topCap.scale.set(isLeft ? 1 : -1, 1, 1);
+          pivot.add(panel, strap, topCap);
+          const openAngleRad = isLeft ? 1.5 : -1.5;
+          pivot.rotation.y = openAngleRad;
+          wallGrp.add(pivot);
+          towerDoorLeaves.push({ pivot, closedAngleRad: 0, openAngleRad });
+        }
       } else {
         // Recessed historic ground doorway / window backing
         const doorGeo = trackGeo(createPointedArchPanelGeo(op.w - 0.04, op.sillY + 0.02, op.springY, op.apexY - 0.02, 0.08, 8));
@@ -867,17 +916,114 @@ export function buildStAndrewsTower(
   midStageGrp.name = `${idPrefix}_tower_transition_stage`;
   towerRoot.add(midStageGrp);
 
-  const midFrustumGeo = trackGeo(
-    createTaperedRectPrismGeo(
-      spec.baseWidthU,
-      spec.baseDepthZ,
-      spec.oculusWidth,
-      spec.oculusWidth,
-      spec.lowerShaftTopY,
-      spec.oculusStageBaseY,
-    ),
-  );
-  midStageGrp.add(makeMesh(midFrustumGeo, materials.ashlarStone, `${idPrefix}_tower_transition_shaft`, castShadows));
+  // Hollow 4-wall battered masonry transition shell (keeps spiral stair shaft open from y=11.40 .. 15.20!)
+  const midBotHW = spec.baseWidthU * 0.5;
+  const midBotHD = spec.baseDepthZ * 0.5;
+  const midTopHW = spec.oculusWidth * 0.5;
+  const midWallT = 0.64;
+  const midH = spec.oculusStageBaseY - spec.lowerShaftTopY;
+  const makeHollowBatteredWall = (
+    wName: string,
+    botLen: number,
+    topLen: number,
+    botDist: number,
+    topDist: number,
+    rotY: number,
+  ) => {
+    const tilt = Math.atan2(botDist - topDist, midH);
+    const slantH = Math.hypot(midH, botDist - topDist);
+    const avgLen = (botLen + topLen) * 0.5;
+    const wg = trackGeo(createBoxGeometryWorldUV(avgLen, slantH + 0.14, midWallT, 0.24));
+    const mesh = makeMesh(wg, materials.ashlarStone, `${idPrefix}_tower_transition_${wName}`, castShadows);
+    const midDist = (botDist + topDist) * 0.5 - midWallT * 0.5;
+    const midY = (spec.lowerShaftTopY + spec.oculusStageBaseY) * 0.5;
+    mesh.position.set(Math.sin(rotY) * midDist, midY, Math.cos(rotY) * midDist);
+    mesh.rotation.y = rotY;
+    mesh.rotation.x = -tilt;
+    midStageGrp.add(mesh);
+  };
+  makeHollowBatteredWall('south', midBotHW * 2, midTopHW * 2, midBotHD, midTopHW, 0);
+  makeHollowBatteredWall('north', midBotHW * 2, midTopHW * 2, midBotHD, midTopHW, Math.PI);
+  makeHollowBatteredWall('east', midBotHD * 2, midTopHW * 2, midBotHW, midTopHW, Math.PI * 0.5);
+  makeHollowBatteredWall('west', midBotHD * 2, midTopHW * 2, midBotHW, midTopHW, -Math.PI * 0.5);
+
+  // Full interior cast-iron & timber SPIRAL STAIRCASE (y = 1.08 m -> 20.05 m belfry deck!)
+  const spiralGrp = new THREE.Group();
+  spiralGrp.name = `${idPrefix}_tower_spiral_staircase`;
+  towerRoot.add(spiralGrp);
+
+  const sRise = stairSpec.belfryDeckY - stairSpec.baseFloorY;
+  const totalSteps = stairSpec.turns * stairSpec.stepsPerTurn;
+  const poleH = sRise + 1.0;
+  const poleGeo = trackGeo(new THREE.CylinderGeometry(stairSpec.innerRadius, stairSpec.innerRadius + 0.03, poleH, 12));
+  const poleMesh = makeMesh(poleGeo, materials.leadCameMetal, `${idPrefix}_tower_spiral_pole`, false);
+  poleMesh.position.set(0, stairSpec.baseFloorY + poleH * 0.5, 0);
+  spiralGrp.add(poleMesh);
+
+  const treadLen = stairSpec.outerRadius - stairSpec.innerRadius;
+  const treadW = 0.54;
+  const treadGeo = trackGeo(createBoxGeometryWorldUV(treadLen, 0.075, treadW, 0.45));
+  const treadsInst = new THREE.InstancedMesh(treadGeo, materials.towerLouverTimber, totalSteps);
+  treadsInst.name = `${idPrefix}_tower_spiral_treads`;
+  treadsInst.castShadow = false;
+  treadsInst.receiveShadow = true;
+
+  const stanchionCount = Math.floor(totalSteps / 2);
+  const stanchionGeo = trackGeo(new THREE.CylinderGeometry(0.022, 0.025, 0.96, 6));
+  const stanchionsInst = new THREE.InstancedMesh(stanchionGeo, materials.leadCameMetal, stanchionCount);
+  stanchionsInst.name = `${idPrefix}_tower_spiral_stanchions`;
+
+  const railPts: THREE.Vector3[] = [];
+  const dummy = new THREE.Object3D();
+  const midR = stairSpec.innerRadius + treadLen * 0.5;
+  let stIdx = 0;
+
+  for (let i = 0; i < totalSteps; i++) {
+    const t = i / totalSteps;
+    const theta = stairSpec.startAngleRad + t * stairSpec.turns * Math.PI * 2;
+    const sy = stairSpec.baseFloorY + t * sRise;
+    // Matches stAndrewsColliders: angle measured CCW in (du, -dv) so du = cos(theta), dv = -sin(theta)
+    const cx = Math.cos(theta) * midR;
+    const cz = -Math.sin(theta) * midR;
+    dummy.position.set(cx, sy, cz);
+    dummy.rotation.set(0, theta, 0);
+    dummy.updateMatrix();
+    treadsInst.setMatrixAt(i, dummy.matrix);
+
+    const hx = Math.cos(theta) * (stairSpec.outerRadius - 0.05);
+    const hz = -Math.sin(theta) * (stairSpec.outerRadius - 0.05);
+    railPts.push(new THREE.Vector3(hx, sy + 0.96, hz));
+    if (i % 2 === 0 && stIdx < stanchionCount) {
+      dummy.position.set(hx, sy + 0.48, hz);
+      dummy.rotation.set(0, 0, 0);
+      dummy.updateMatrix();
+      stanchionsInst.setMatrixAt(stIdx++, dummy.matrix);
+    }
+  }
+  treadsInst.instanceMatrix.needsUpdate = true;
+  treadsInst.computeBoundingSphere();
+  stanchionsInst.instanceMatrix.needsUpdate = true;
+  stanchionsInst.computeBoundingSphere();
+  spiralGrp.add(treadsInst, stanchionsInst);
+
+  const railCurve = new THREE.CatmullRomCurve3(railPts);
+  const railGeo = trackGeo(new THREE.TubeGeometry(railCurve, 128, 0.036, 6, false));
+  const railMesh = makeMesh(railGeo, materials.interiorBrassTrim, `${idPrefix}_tower_spiral_handrail`, false);
+  spiralGrp.add(railMesh);
+
+  // Warm stairwell sconces & belfry chamber lantern so climbing inside is bright and atmospheric
+  for (const [lIdx, ly, lInt] of [
+    [0, 3.8, 12],
+    [1, 10.6, 10],
+    [2, 16.5, 10],
+    [3, 22.1, 18],
+  ] as const) {
+    const pt = new THREE.PointLight(0xffcb82, lInt, 14, 2);
+    pt.position.set(0, ly, 0.25);
+    pt.castShadow = false;
+    pt.name = `${idPrefix}_tower_stair_light_${lIdx}`;
+    towerRoot.add(pt);
+  }
 
   // Narrow vertical arrow-slit lights on SSE, ENE, and NNW faces (verified in both photos!)
   const slitBackGeo = trackGeo(createBoxGeometryWorldUV(0.18, 1.58, 0.12, 0.35));
@@ -990,15 +1136,45 @@ export function buildStAndrewsTower(
     }
   }
 
-  // Dark inner backing floor & ceiling of oculus stage
-  const ocCapSlab = makeMesh(
-    trackGeo(createBoxGeometryWorldUV(spec.oculusWidth - 0.8, 0.24, spec.oculusWidth - 0.8, 0.28)),
-    materials.interiorShadow,
-    `${idPrefix}_tower_oculus_deck`,
-    false,
-  );
-  ocCapSlab.position.set(0, spec.oculusStageTopY - 0.14, 0);
-  oculusGrp.add(ocCapSlab);
+  // Walkable timber Belfry Chamber floor deck at y = 20.05 m (leaving center stairwell well open!)
+  const deckY = spec.oculusStageTopY - 0.08;
+  const deckSize = spec.oculusWidth - 0.72;
+  const wellHalf = 1.24;
+  const deckMat = materials.towerLouverTimber;
+  const addDeckStrip = (sName: string, w: number, d: number, x: number, z: number) => {
+    const sg = trackGeo(createBoxGeometryWorldUV(w, 0.16, d, 0.35));
+    const sm = makeMesh(sg, deckMat, `${idPrefix}_tower_belfry_deck_${sName}`, false);
+    sm.position.set(x, deckY, z);
+    oculusGrp.add(sm);
+  };
+  const edgeSpan = (deckSize - wellHalf * 2) * 0.5;
+  addDeckStrip('n', deckSize, edgeSpan + 0.1, 0, -(wellHalf + edgeSpan * 0.5));
+  addDeckStrip('s', deckSize, edgeSpan + 0.1, 0, wellHalf + edgeSpan * 0.5);
+  addDeckStrip('w', edgeSpan + 0.1, wellHalf * 2, -(wellHalf + edgeSpan * 0.5), 0);
+  addDeckStrip('e', edgeSpan + 0.1, wellHalf * 2, wellHalf + edgeSpan * 0.5, 0);
+  // Subtle hatch rim plank so stepping off the spiral stair onto the belfry deck reads clearly
+  const hatchRimGeo = trackGeo(createBoxGeometryWorldUV(wellHalf * 2 + 0.08, 0.05, 0.08, 0.45));
+  for (const [rName, rx, rz, ry] of [
+    ['n', 0, -wellHalf, 0],
+    ['s', 0, wellHalf, 0],
+    ['w', -wellHalf, 0, Math.PI / 2],
+  ] as const) {
+    const bar = makeMesh(hatchRimGeo, materials.leadCameMetal, `${idPrefix}_tower_hatch_rail_${rName}`, false);
+    bar.position.set(rx, deckY + 0.92, rz);
+    bar.rotation.y = ry;
+    oculusGrp.add(bar);
+  }
+  const hatchPostGeo = trackGeo(new THREE.CylinderGeometry(0.025, 0.025, 0.92, 6));
+  for (const [px, pz] of [
+    [-wellHalf, -wellHalf],
+    [wellHalf, -wellHalf],
+    [-wellHalf, wellHalf],
+    [wellHalf, wellHalf],
+  ] as const) {
+    const p = makeMesh(hatchPostGeo, materials.leadCameMetal, `${idPrefix}_tower_hatch_post_${px > 0 ? 'e' : 'w'}_${pz > 0 ? 's' : 'n'}`, false);
+    p.position.set(px, deckY + 0.46, pz);
+    oculusGrp.add(p);
+  }
 
   // Projecting stone cornice ring beneath the belfry stage (y = 20.05 m)
   const belfryCornice = makeMesh(
@@ -1284,5 +1460,5 @@ export function buildStAndrewsTower(
 
   spireGrp.add(mast, arm);
 
-  return { group: towerRoot, geometries, spec };
+  return { group: towerRoot, geometries, spec, bellPivot: bellGrp, towerDoorLeaves };
 }

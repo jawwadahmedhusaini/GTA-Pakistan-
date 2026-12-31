@@ -51,11 +51,18 @@ import {
   createUpgradedBenchGeometries,
   createUpgradedLampGeometries,
 } from './JahangirStage7Builder';
+import { JahangirRichMaterials } from './JahangirRichMaterials';
+import { buildJahangirRichDetails } from './JahangirRichDetailsBuilder';
+import {
+  buildJahangirParkInteractiveRig,
+  type JahangirParkInteractiveRig,
+} from './JahangirParkInteractiveRig';
 
 export interface JahangirParkBuildOptions {
   includeProvisionalMackenziePavilion?: boolean;
   anisotropy?: number;
   textureSize?: number;
+  onTriggerAviaryBirds?: () => void;
 }
 
 export interface PlacedParkAssetPoint {
@@ -103,9 +110,12 @@ export interface JahangirParkBuildResult {
   geometries: THREE.BufferGeometry[];
   extraMaterials: THREE.Material[];
   parkMaterials: JahangirParkMaterials;
+  richMaterials?: JahangirRichMaterials;
   sitePlan: JahangirParkSitePlan;
   worldNightLightAnchors: NightLightAnchor[];
+  interactiveRig?: JahangirParkInteractiveRig;
   setNightFactor: (nightFactor: number) => void;
+  update?: (elapsedSeconds: number, nightFactor?: number) => void;
   stats: JahangirParkBuildStats;
 }
 
@@ -2249,6 +2259,55 @@ export function buildJahangirParkSite(
     cameraPresets: stage7DinosPropsCameraPresets,
   } = stage7Res;
 
+  // ---------------------------------------------------------------------------
+  // 14. Rich Park Detailing: RO Drinking Water Sabil (Kashi tiles), Quiet Lotus Basin,
+  //     Twin Bougainvillea Pergolas, Sandstone Floral Urns, Victorian Bollards,
+  //     Brass Heritage Plaques, Stone Chess Tables, Floral Arches & Park Pigeons
+  // ---------------------------------------------------------------------------
+  const richMaterials = new JahangirRichMaterials(
+    Math.min(512, options.textureSize ?? 512),
+    options.anisotropy ?? 4,
+  );
+  extraMaterials.push(...richMaterials.getAllMaterials());
+  const richDetailsRes = buildJahangirRichDetails(
+    group,
+    sitePlan,
+    mainGate,
+    [...stage6OccupiedPoints, ...treePositions, ...palmPositions, ...benchPoints, ...lampPoints],
+    isClearOfProtected,
+    {
+      richMats: richMaterials,
+      castShadows,
+      trackGeo,
+      uniqueName,
+    },
+  );
+
+  const applyLightsFactor = (nf: number) => {
+    parkMaterials.setNightFactor(nf);
+    richMaterials.setNightFactor(nf);
+  };
+
+  const interactiveRig = buildJahangirParkInteractiveRig({
+    group,
+    sitePlan,
+    mainGate,
+    benchTransforms,
+    chessPts: richDetailsRes.chessPts ?? [],
+    pergolaPts: richDetailsRes.pergolaPts ?? [],
+    plaquePts: richDetailsRes.plaquePts ?? [],
+    sabilPose: richDetailsRes.sabilPose ?? null,
+    sabilTaps: richDetailsRes.sabilTaps ?? [],
+    lotusBasinPt: richDetailsRes.lotusBasinPt ?? null,
+    kioskTransforms: structuresRes.kioskTransforms ?? [],
+    utilityCenter: structuresRes.utilityCenter ?? null,
+    aviaryCenter: b737Center,
+    dinosaurCenter,
+    onTriggerParkBirds: () => richDetailsRes.triggerBirdFeedBoost?.(),
+    onTriggerAviaryBirds: options.onTriggerAviaryBirds,
+    applyLightsFactor,
+  });
+
   // 4 curated Stage 8 Daylight / Golden-Hour / Night showcase review angles
   const stage8LightingCameraPresets: Array<
     JahangirParkCameraPreset & { recommendedTimeOfDay: 'afternoon' | 'goldenHour' | 'dusk' | 'night' }
@@ -2321,8 +2380,12 @@ export function buildJahangirParkSite(
   (group.userData as Record<string, unknown>).stage7DinosPropsCameraPresets = stage7DinosPropsCameraPresets;
   (group.userData as Record<string, unknown>).stage8LightingCameraPresets = stage8LightingCameraPresets;
 
-  // Main gate + amphitheatre + high-mast stadium floodlights + utility room + pavilion + aviary + dinosaur garden
-  const worldNightLightAnchors: NightLightAnchor[] = [...lampAnchors, ...stage6NightAnchors];
+  // Main gate + amphitheatre + high-mast stadium floodlights + utility room + pavilion + aviary + dinosaur garden + rich details
+  const worldNightLightAnchors: NightLightAnchor[] = [
+    ...lampAnchors,
+    ...stage6NightAnchors,
+    ...richDetailsRes.nightLightAnchors,
+  ];
   if (mainGate) {
     worldNightLightAnchors.push({
       x: mainGate.center.x + mainGate.outX * 2.5,
@@ -2394,9 +2457,17 @@ export function buildJahangirParkSite(
     geometries,
     extraMaterials,
     parkMaterials,
+    richMaterials,
     sitePlan,
     worldNightLightAnchors,
-    setNightFactor: (nf: number) => parkMaterials.setNightFactor(nf),
+    interactiveRig,
+    setNightFactor: (nf: number) => {
+      applyLightsFactor(nf);
+    },
+    update: (elapsedSeconds: number, nightFactor: number = 0) => {
+      richDetailsRes.update(elapsedSeconds, nightFactor);
+      interactiveRig.update(nightFactor, elapsedSeconds);
+    },
     stats: {
       parkAreaSqMeters: sitePlan.parkAreaSqMeters,
       amphitheatreAreaSqMeters: sitePlan.amphitheatreAreaSqMeters,

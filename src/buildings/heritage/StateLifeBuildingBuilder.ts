@@ -4,6 +4,11 @@ import type { LocalPoint2D, ProcessedBuilding } from '../../map/geospatialTypes'
 import type { NightLightAnchor } from '../../environment/KarachiNightLightingSystem';
 import type { InteractiveShopMetadata } from './RainbowCentreBuilder';
 import { cleanOpenRing, createExtrudedFootprintGeometry } from './polygonGeometry';
+import { resolveStateLifeDoorSpecs, type StateLifeDoorSpec } from './stateLifeDoors';
+import {
+  buildStateLifeHollowInterior,
+  type StateLifeInteractiveRig,
+} from './StateLifeInteriorBuilder';
 
 export interface StateLifeBuildingBuildResult {
   group: THREE.Group;
@@ -12,6 +17,7 @@ export interface StateLifeBuildingBuildResult {
   setNightFactor: (nightFactor: number) => void;
   worldNightLightAnchors: NightLightAnchor[];
   interactiveShops: InteractiveShopMetadata[];
+  interactiveRig?: StateLifeInteractiveRig;
 }
 
 export interface StateLifeBuildingBuildOptions {
@@ -1377,13 +1383,31 @@ export function buildStateLifeBuildingSite(
   plinthMesh.receiveShadow = true;
   group.add(plinthMesh);
 
-  // 2. 2-Storey Commercial Podium Mass (way/526498276)
-  const podiumGeo = makeExtruded(podiumClean, plinthH, podiumRoofY - plinthH, 0.22);
+  // 2. Mezzanine Upper Podium Mass (Ground Floor hollowed for walkable corporate concourse!)
+  const podiumGeo = makeExtruded(podiumClean, plinthH + gndFloorH, mezzFloorH, 0.22);
   const podiumMesh = new THREE.Mesh(podiumGeo, mats.concretePanels);
   podiumMesh.name = 'state_life_podium_body';
   podiumMesh.castShadow = castShadows;
   podiumMesh.receiveShadow = true;
   group.add(podiumMesh);
+
+  // 2a. Walkable Hollow Corporate Concourse, Elevator Lobby & Retail Arcade
+  const doorSpecs = resolveStateLifeDoorSpecs(podiumBuilding);
+  const doorByOrigEdge = new Map<number, StateLifeDoorSpec>();
+  for (const ds of doorSpecs) doorByOrigEdge.set(ds.edgeIndex, ds);
+  const interiorRes = buildStateLifeHollowInterior({
+    clean: podiumClean,
+    doors: doorSpecs,
+    exteriorWallMat: mats.concretePanels,
+    trimMat: mats.travertineFins,
+    plinthMat: mats.graniteCladding,
+    emeraldMat: mats.emeraldAccent,
+    bronzeMat: mats.bronzeMullion,
+    steelMat: mats.stainlessRail,
+    castShadows,
+    trackGeo,
+  });
+  group.add(interiorRes.group);
 
   // Podium Roof Deck Screed + Emerald Edge Band + Cantilevered Cornice
   const podiumCorniceRing = expandRingOutward(podiumClean, 0.34);
@@ -1576,7 +1600,8 @@ export function buildStateLifeBuildingSite(
     const usableW = Math.max(4.5, edge.len - 1.6);
     const bayCount = Math.max(4, Math.round(usableW / 7.2));
     const bayW = usableW / bayCount;
-    const centerPortalBay = isEastAbdullahHaroon ? Math.floor(bayCount * 0.5) : -1;
+    const edgeDoor = doorByOrigEdge.get(edge.idx);
+    const portalBay = edgeDoor ? Math.floor(bayCount * 0.5) : -1;
 
     for (let b = 0; b < bayCount; b++) {
       const bayCx = -usableW * 0.5 + (b + 0.5) * bayW;
@@ -1683,66 +1708,31 @@ export function buildStateLifeBuildingSite(
         );
       }
 
-      // Main Abdullah Haroon Road Lobby Portal vs Street Retail Showroom
-      if (b === centerPortalBay) {
+      // Walkable Portal Bay (East Main Lobby under canopy + West Service + North Zainab Market)
+      if (b === portalBay) {
         const lobbyW = bayW - 0.4;
-        // Double smoked glass revolving/swing doors + brass framing
-        batcher.add(
-          mats.lobbyGlassDoor,
-          unitBox,
-          em,
-          bayCx,
-          plinthH + 1.85,
-          0.06,
-          0,
-          0,
-          0,
-          lobbyW - 0.6,
-          3.5,
-          0.1,
-        );
+        if (!isEastAbdullahHaroon) {
+          // Compact modernist hood & light over secondary rear/market portals
+          batcher.add(mats.travertineFins, unitBox, em, bayCx, plinthH + 3.65, 0.95, 0, 0, 0, lobbyW * 0.72, 0.22, 1.8, 0.25);
+          batcher.add(mats.emeraldAccent, unitBox, em, bayCx, plinthH + 3.76, 0.98, 0, 0, 0, lobbyW * 0.74, 0.08, 1.82);
+          continue;
+        }
+        // Main Abdullah Haroon Rd portal keeps the grand porte-cochere canopy & fascia plaque (doors are in interior shell!)
         batcher.add(
           mats.bronzeMullion,
           unitBox,
           em,
           bayCx,
-          plinthH + 1.85,
+          plinthH + 3.62,
           0.12,
           0,
           0,
           0,
-          0.14,
-          3.5,
-          0.14,
+          lobbyW - 0.4,
+          0.24,
+          0.18,
         );
-        batcher.add(
-          mats.bronzeMullion,
-          unitBox,
-          em,
-          bayCx - lobbyW * 0.28,
-          plinthH + 1.85,
-          0.12,
-          0,
-          0,
-          0,
-          0.1,
-          3.5,
-          0.12,
-        );
-        batcher.add(
-          mats.bronzeMullion,
-          unitBox,
-          em,
-          bayCx + lobbyW * 0.28,
-          plinthH + 1.85,
-          0.12,
-          0,
-          0,
-          0,
-          0.1,
-          3.5,
-          0.12,
-        );
+        // Flanking mullion trims outside clear walkable doorway width (kept clear of center opening)
 
         // Cantilevered modernist concrete porte-cochere lobby canopy
         const canopyW = lobbyW + 0.1;
@@ -2398,6 +2388,7 @@ export function buildStateLifeBuildingSite(
     mats.entranceFascia,
     ...mats.shopInteriors,
     ...mats.shopSigns,
+    ...interiorRes.extraMaterials,
   ];
 
   const setNightFactor = (nightFactor: number): void => {
@@ -2426,5 +2417,6 @@ export function buildStateLifeBuildingSite(
     setNightFactor,
     worldNightLightAnchors,
     interactiveShops,
+    interactiveRig: interiorRes.rig,
   };
 }

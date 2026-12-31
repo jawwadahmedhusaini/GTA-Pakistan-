@@ -462,6 +462,7 @@ export default function App() {
       {playState === 'playing' && (
         <GameHud
           telemetry={telemetry}
+          showFpsCounter={settings.showFpsCounter}
           showDebugInfo={settings.showDebugInfo}
           surveyModeActive={surveyModeActive}
           atmosphereOpen={atmosphereOpen}

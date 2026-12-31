@@ -264,7 +264,10 @@ test('JP-04C (6) Resource disposal executes cleanly without throwing', () => {
   const b737 = ds.buildings.find((b) => b.osmId === JAHANGIR_AVIARY_OSM_ID)!;
   const built = buildJahangirAviary(b737, { textureSize: 64 });
   assert.ok(built.geometries.length > 0);
-  assert.equal(built.extraMaterials.length, 8);
+  assert.equal(built.extraMaterials.length, 10);
+  assert.ok(built.group.getObjectByName('aviary_interior_habitat'), 'Interior habitat mesh exists');
+  assert.ok(built.group.getObjectByName('aviary_flocking_birds'), 'Flocking birds instanced mesh exists');
+  built.update?.(1.5);
   built.geometries.forEach((g) => g.dispose());
   built.materials.dispose();
 });

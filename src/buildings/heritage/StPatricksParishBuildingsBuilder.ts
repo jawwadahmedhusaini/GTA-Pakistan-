@@ -19,8 +19,22 @@ import {
   type ParishLampClusterPlacement,
   type ParishPlaqueSpec,
   type ParishShutterBayPlacement,
+  type StPatricksParishDoorRig,
   type StPatricksParishInteractiveRig,
+  type StPatricksParishLampRig,
 } from './StPatricksParishPropsBuilder';
+import {
+  resolveStPatricksParishDoorSpec,
+  type StPatricksParishDoorSpec,
+} from './stPatricksParishDoors';
+import {
+  buildHollowParishShellAndInterior,
+  type ParishInteriorBuildResult,
+} from './StPatricksParishInteriorsBuilder';
+import {
+  createParishInteriorMaterials,
+  type ParishInteriorMaterialLibrary,
+} from './StPatricksParishTextures';
 
 export interface ParishBuildingsBuildResult {
   group: THREE.Group;
@@ -331,6 +345,10 @@ function buildHeritageConventSchool(
     collectShutter: (bay: ParishShutterBayPlacement) => void;
     collectLampLanterns: (lanterns: Array<{ x: number; y: number; z: number; yaw: number }>, switchPos: { x: number; y: number; z: number; yaw: number }, center: { x: number; y: number; z: number }) => void;
     onInteractiveEdgeSelected?: (edge: PolygonEdge) => void;
+    doorSpec: StPatricksParishDoorSpec | null;
+    tex: ParishInteriorMaterialLibrary;
+    extraMaterials: THREE.Material[];
+    collectInterior: (res: ParishInteriorBuildResult) => void;
   },
   nightAnchors: NightLightAnchor[],
 ): THREE.Group {
@@ -384,21 +402,37 @@ function buildHeritageConventSchool(
       0.22,
     );
   }
-  const plinthGeo = createExtrudedFootprintGeometry(clean, plinthH, {
-    innerRings: b.innerRingsLocal,
-    baseY: 0,
-    uvScale: 0.18,
-  });
-  if (plinthGeo) {
-    group.add(makeMesh(trackGeo(plinthGeo), materials.darkGranitePlinth, `${options.id}_plinth`, false));
-  }
-  const bodyGeo = createExtrudedFootprintGeometry(clean, options.bodyH, {
-    innerRings: b.innerRingsLocal,
-    baseY: plinthH,
-    uvScale: 0.18,
-  });
-  if (bodyGeo) {
-    group.add(makeMesh(trackGeo(bodyGeo), materials.gizriSandstone, `${options.id}_sandstone_body`, castShadows));
+  if (options.doorSpec) {
+    const builtShell = buildHollowParishShellAndInterior({
+      clean,
+      doorSpec: options.doorSpec,
+      wallMat: materials.gizriSandstone,
+      trimMat: materials.empressCarvedStone,
+      materials,
+      tex: options.tex,
+      castShadows,
+      trackGeo,
+      extraMaterials: options.extraMaterials,
+    });
+    group.add(builtShell.group);
+    options.collectInterior(builtShell);
+  } else {
+    const plinthGeo = createExtrudedFootprintGeometry(clean, plinthH, {
+      innerRings: b.innerRingsLocal,
+      baseY: 0,
+      uvScale: 0.18,
+    });
+    if (plinthGeo) {
+      group.add(makeMesh(trackGeo(plinthGeo), materials.darkGranitePlinth, `${options.id}_plinth`, false));
+    }
+    const bodyGeo = createExtrudedFootprintGeometry(clean, options.bodyH, {
+      innerRings: b.innerRingsLocal,
+      baseY: plinthH,
+      uvScale: 0.18,
+    });
+    if (bodyGeo) {
+      group.add(makeMesh(trackGeo(bodyGeo), materials.gizriSandstone, `${options.id}_sandstone_body`, castShadows));
+    }
   }
 
   // Edge-articulated pilasters, stringcourses, 2-tier pointed-arch verandah arcades, crenellations & cross gables
@@ -456,23 +490,53 @@ function buildHeritageConventSchool(
         [0, plinthH, groundH],
         [1, midBeltY + 0.12, upperH],
       ] as const) {
-        const arcadeGeo = createPointedArchArcadeWallGeometry(arcadeW, tierH, 0.34, bays, {
-          archWidthRatio: 0.64,
-          archSpringY: tierH * 0.56,
-          archApexY: tierH * 0.86,
-          uvScale: 0.24,
-        });
-        const [ax, ay, az] = toEdgeWorld(0, tierBaseY, 0.22);
-        sandstoneParts.push(normalizeAndTransformPart(arcadeGeo, ax, ay, az, 0, edge.yaw, 0));
-        arcadeGeo.dispose();
+        const isDoorEdge =
+          options.doorSpec !== null &&
+          Math.hypot(edge.midX - options.doorSpec.centerX, edge.midZ - options.doorSpec.centerZ) < 0.25;
+        const doorClearHalf = options.doorSpec ? options.doorSpec.doorWidth * 0.5 + 0.55 : 0;
 
-        // Deep verandah shadow backing & recessed teak shutters inside each pointed bay
-        const [sx, sy, sz] = toEdgeWorld(0, tierBaseY + tierH * 0.48, 0.04);
-        pushBox(shadowParts, arcadeW - 0.5, tierH * 0.86, 0.08, sx, sy, sz, edge.yaw, 0.3);
+        // Ground & Upper pointed-arch verandah arcades (leave center doorway open on entrance edge!)
+        if (!(tierIdx === 0 && isDoorEdge)) {
+          const arcadeGeo = createPointedArchArcadeWallGeometry(arcadeW, tierH, 0.34, bays, {
+            archWidthRatio: 0.64,
+            archSpringY: tierH * 0.56,
+            archApexY: tierH * 0.86,
+            uvScale: 0.24,
+          });
+          const [ax, ay, az] = toEdgeWorld(0, tierBaseY, 0.22);
+          sandstoneParts.push(normalizeAndTransformPart(arcadeGeo, ax, ay, az, 0, edge.yaw, 0));
+          arcadeGeo.dispose();
+
+          // Deep verandah shadow backing (skip across doorway!)
+          const [sx, sy, sz] = toEdgeWorld(0, tierBaseY + tierH * 0.48, 0.04);
+          pushBox(shadowParts, arcadeW - 0.5, tierH * 0.86, 0.08, sx, sy, sz, edge.yaw, 0.3);
+        }
 
         const bayW = arcadeW / bays;
         for (let bIdx = 0; bIdx < bays; bIdx++) {
           const bx = -arcadeW * 0.5 + (bIdx + 0.5) * bayW;
+          if (tierIdx === 0 && isDoorEdge && Math.abs(bx) < doorClearHalf) {
+            if (edge === interactiveEdge && shutterAddedCount < options.maxShutters) {
+              // Keep shutter count intact by shifting onto clear side wall beside the doorway
+              const idx = shutterAddedCount;
+              shutterAddedCount += 1;
+              const shiftX = (idx % 2 === 0 ? -1 : 1) * Math.min(edge.len * 0.38, doorClearHalf + 1.05);
+              const [slx, sly, slz] = toEdgeWorld(shiftX, tierBaseY + tierH * 0.42, 0.09);
+              options.collectShutter({
+                id: `${options.shutterIdPrefix}_${idx}`,
+                label: `${options.shutterLabelPrefix} Bay ${idx + 1}`,
+                x: slx + edge.outX * 0.04,
+                y: sly,
+                z: slz + edge.outZ * 0.04,
+                yaw: edge.yaw,
+                width: Math.min(1.2, bayW * 0.42),
+                height: tierH * 0.56,
+                leafMat: materials.gothicTimberLouver,
+                defaultOpen: idx % 2 === 1,
+              });
+            }
+            continue;
+          }
           const [lx, ly, lz] = toEdgeWorld(bx, tierBaseY + tierH * 0.42, 0.09);
           const bayShutterW = Math.min(1.35, bayW * 0.46);
           const bayShutterH = tierH * 0.56;
@@ -624,6 +688,10 @@ function buildPastoralHallAndRectory(
     collectShutter: (bay: ParishShutterBayPlacement) => void;
     collectLampLanterns?: (lanterns: Array<{ x: number; y: number; z: number; yaw: number }>, switchPos: { x: number; y: number; z: number; yaw: number }, center: { x: number; y: number; z: number }) => void;
     onInteractiveEdgeSelected?: (edge: PolygonEdge) => void;
+    doorSpec: StPatricksParishDoorSpec | null;
+    tex: ParishInteriorMaterialLibrary;
+    extraMaterials: THREE.Material[];
+    collectInterior: (res: ParishInteriorBuildResult) => void;
   },
   nightAnchors: NightLightAnchor[],
 ): THREE.Group {
@@ -661,13 +729,29 @@ function buildPastoralHallAndRectory(
     g.dispose();
   };
 
-  const plinthGeo = createExtrudedFootprintGeometry(clean, plinthH, { baseY: 0, uvScale: 0.18 });
-  if (plinthGeo) {
-    group.add(makeMesh(trackGeo(plinthGeo), materials.darkGranitePlinth, `${options.id}_plinth`, false));
-  }
-  const bodyGeo = createExtrudedFootprintGeometry(clean, options.bodyH, { baseY: plinthH, uvScale: 0.18 });
-  if (bodyGeo) {
-    group.add(makeMesh(trackGeo(bodyGeo), materials.empressInteriorPlaster, `${options.id}_body`, castShadows));
+  if (options.doorSpec) {
+    const builtShell = buildHollowParishShellAndInterior({
+      clean,
+      doorSpec: options.doorSpec,
+      wallMat: materials.empressInteriorPlaster,
+      trimMat: options.hasGreenVerandah ? materials.empressParkMastGreen : materials.gizriSandstone,
+      materials,
+      tex: options.tex,
+      castShadows,
+      trackGeo,
+      extraMaterials: options.extraMaterials,
+    });
+    group.add(builtShell.group);
+    options.collectInterior(builtShell);
+  } else {
+    const plinthGeo = createExtrudedFootprintGeometry(clean, plinthH, { baseY: 0, uvScale: 0.18 });
+    if (plinthGeo) {
+      group.add(makeMesh(trackGeo(plinthGeo), materials.darkGranitePlinth, `${options.id}_plinth`, false));
+    }
+    const bodyGeo = createExtrudedFootprintGeometry(clean, options.bodyH, { baseY: plinthH, uvScale: 0.18 });
+    if (bodyGeo) {
+      group.add(makeMesh(trackGeo(bodyGeo), materials.empressInteriorPlaster, `${options.id}_body`, castShadows));
+    }
   }
 
   const edges = extractEdges(clean, 2.0);
@@ -720,7 +804,35 @@ function buildPastoralHallAndRectory(
       const bayW = spanW / bays;
       for (let bIdx = 0; bIdx < bays; bIdx++) {
         const lx = -spanW * 0.5 + (bIdx + 0.5) * bayW;
+        const isDoorEdge =
+          options.doorSpec !== null &&
+          Math.hypot(edge.midX - options.doorSpec.centerX, edge.midZ - options.doorSpec.centerZ) < 0.25;
+        const doorClearHalf = options.doorSpec ? options.doorSpec.doorWidth * 0.5 + 0.55 : 0;
+
         for (const [fIdx, wy] of [plinthH + 1.85, midY + 1.85].entries()) {
+          if (fIdx === 0 && isDoorEdge && Math.abs(lx) < doorClearHalf) {
+            if (edge === interactiveEdge && shutterAddedCount < options.maxShutters) {
+              const idx = shutterAddedCount;
+              shutterAddedCount += 1;
+              const shiftX = (idx % 2 === 0 ? -1 : 1) * Math.min(edge.len * 0.36, doorClearHalf + 1.0);
+              const [swx, swy, swz] = toEdge(shiftX, wy, 0.06);
+              options.collectShutter({
+                id: `${options.shutterIdPrefix}_${idx}`,
+                label: `${options.shutterLabelPrefix} Bay ${idx + 1}`,
+                x: swx + edge.outX * 0.06,
+                y: swy,
+                z: swz + edge.outZ * 0.06,
+                yaw: edge.yaw,
+                width: Math.min(1.2, bayW * 0.42),
+                height: 1.95,
+                leafMat: options.hasGreenVerandah
+                  ? materials.empressParkMastGreen
+                  : materials.gothicTimberLouver,
+                defaultOpen: idx % 2 === 0,
+              });
+            }
+            continue;
+          }
           const [wx, wpy, wz] = toEdge(lx, wy, 0.06);
           pushBox(shadowParts, Math.min(1.5, bayW * 0.52), 2.15, 0.08, wx, wpy, wz, edge.yaw);
           const shW = Math.min(1.36, bayW * 0.46);
@@ -845,6 +957,10 @@ function buildSandstoneParishPavilion(
     collectShutter?: (bay: ParishShutterBayPlacement) => void;
     collectLampLanterns?: (lanterns: Array<{ x: number; y: number; z: number; yaw: number }>, switchPos: { x: number; y: number; z: number; yaw: number }, center: { x: number; y: number; z: number }) => void;
     onInteractiveEdgeSelected?: (edge: PolygonEdge) => void;
+    doorSpec: StPatricksParishDoorSpec | null;
+    tex: ParishInteriorMaterialLibrary;
+    extraMaterials: THREE.Material[];
+    collectInterior: (res: ParishInteriorBuildResult) => void;
   },
 ): THREE.Group {
   const group = new THREE.Group();
@@ -876,13 +992,29 @@ function buildSandstoneParishPavilion(
     g.dispose();
   };
 
-  const plinthGeo = createExtrudedFootprintGeometry(clean, plinthH, { baseY: 0, uvScale: 0.18 });
-  if (plinthGeo) {
-    group.add(makeMesh(trackGeo(plinthGeo), materials.darkGranitePlinth, `${options.id}_plinth`, false));
-  }
-  const bodyGeo = createExtrudedFootprintGeometry(clean, options.bodyH, { baseY: plinthH, uvScale: 0.2 });
-  if (bodyGeo) {
-    group.add(makeMesh(trackGeo(bodyGeo), materials.gizriSandstone, `${options.id}_sandstone_body`, castShadows));
+  if (options.doorSpec) {
+    const builtShell = buildHollowParishShellAndInterior({
+      clean,
+      doorSpec: options.doorSpec,
+      wallMat: materials.gizriSandstone,
+      trimMat: materials.empressCarvedStone,
+      materials,
+      tex: options.tex,
+      castShadows,
+      trackGeo,
+      extraMaterials: options.extraMaterials,
+    });
+    group.add(builtShell.group);
+    options.collectInterior(builtShell);
+  } else {
+    const plinthGeo = createExtrudedFootprintGeometry(clean, plinthH, { baseY: 0, uvScale: 0.18 });
+    if (plinthGeo) {
+      group.add(makeMesh(trackGeo(plinthGeo), materials.darkGranitePlinth, `${options.id}_plinth`, false));
+    }
+    const bodyGeo = createExtrudedFootprintGeometry(clean, options.bodyH, { baseY: plinthH, uvScale: 0.2 });
+    if (bodyGeo) {
+      group.add(makeMesh(trackGeo(bodyGeo), materials.gizriSandstone, `${options.id}_sandstone_body`, castShadows));
+    }
   }
 
   const edges = extractEdges(clean, 2.0);
@@ -912,21 +1044,54 @@ function buildSandstoneParishPavilion(
     if (edge.len >= 4.2) {
       const bays = Math.max(1, Math.round((edge.len - 0.8) / 3.0));
       const arcadeW = edge.len - 0.8;
-      const arcadeGeo = createPointedArchArcadeWallGeometry(arcadeW, Math.min(3.8, options.bodyH * 0.88), 0.24, bays, {
-        archWidthRatio: 0.58,
-        archSpringY: 1.9,
-        archApexY: Math.min(3.2, options.bodyH * 0.72),
-        uvScale: 0.24,
-      });
-      const [ax, ay, az] = toEdge(0, plinthH, 0.14);
-      carvedParts.push(normalizeAndTransformPart(arcadeGeo, ax, ay, az, 0, edge.yaw, 0));
-      arcadeGeo.dispose();
+      const isDoorEdge =
+        options.doorSpec !== null &&
+        Math.hypot(edge.midX - options.doorSpec.centerX, edge.midZ - options.doorSpec.centerZ) < 0.25;
+      const doorClearHalf = options.doorSpec ? options.doorSpec.doorWidth * 0.5 + 0.48 : 0;
 
-      const [sx, sy, sz] = toEdge(0, plinthH + 1.65, 0.03);
-      pushBox(shadowParts, arcadeW - 0.4, 2.75, 0.08, sx, sy, sz, edge.yaw);
+      if (!isDoorEdge) {
+        const arcadeGeo = createPointedArchArcadeWallGeometry(arcadeW, Math.min(3.8, options.bodyH * 0.88), 0.24, bays, {
+          archWidthRatio: 0.58,
+          archSpringY: 1.9,
+          archApexY: Math.min(3.2, options.bodyH * 0.72),
+          uvScale: 0.24,
+        });
+        const [ax, ay, az] = toEdge(0, plinthH, 0.14);
+        carvedParts.push(normalizeAndTransformPart(arcadeGeo, ax, ay, az, 0, edge.yaw, 0));
+        arcadeGeo.dispose();
+
+        const [sx, sy, sz] = toEdge(0, plinthH + 1.65, 0.03);
+        pushBox(shadowParts, arcadeW - 0.4, 2.75, 0.08, sx, sy, sz, edge.yaw);
+      }
       const bayW = arcadeW / bays;
       for (let k = 0; k < bays; k++) {
         const bx = -arcadeW * 0.5 + (k + 0.5) * bayW;
+        if (isDoorEdge && Math.abs(bx) < doorClearHalf) {
+          if (
+            edge === interactiveEdge &&
+            !shutterAdded &&
+            options.collectShutter &&
+            options.shutterId &&
+            options.shutterLabel
+          ) {
+            shutterAdded = true;
+            const shiftX = Math.min(edge.len * 0.36, doorClearHalf + 0.82);
+            const [slx, sly, slz] = toEdge(shiftX, plinthH + 1.55, 0.06);
+            options.collectShutter({
+              id: options.shutterId,
+              label: options.shutterLabel,
+              x: slx + edge.outX * 0.05,
+              y: sly,
+              z: slz + edge.outZ * 0.05,
+              yaw: edge.yaw,
+              width: Math.min(1.05, bayW * 0.4),
+              height: 2.1,
+              leafMat: materials.gothicTimberLouver,
+              defaultOpen: false,
+            });
+          }
+          continue;
+        }
         const [lx, ly, lz] = toEdge(bx, plinthH + 1.55, 0.06);
         const shW = Math.min(1.15, bayW * 0.44);
         if (
@@ -1025,6 +1190,28 @@ export function buildStPatricksParishBuildings(
   const shutterBays: ParishShutterBayPlacement[] = [];
   const lampClusters: ParishLampClusterPlacement[] = [];
   const plaqueSpecs: ParishPlaqueSpec[] = [];
+  const parishDoors: StPatricksParishDoorRig[] = [];
+  const parishRoomDoors: StPatricksParishDoorRig[] = [];
+  const parishInteriorSwitches: StPatricksParishLampRig[] = [];
+  const parishCeilingFans: StPatricksParishInteractiveRig['ceilingFans'] = [];
+  const parishFanSwitches: StPatricksParishInteractiveRig['fanSwitches'] = [];
+  const parishTaps: StPatricksParishInteractiveRig['taps'] = [];
+  const parishSeats: StPatricksParishInteractiveRig['seats'] = [];
+  const parishInfoBoards: StPatricksParishInteractiveRig['infoBoards'] = [];
+  let parishChoirPiano: StPatricksParishInteractiveRig['choirPiano'] = null;
+  const tex = createParishInteriorMaterials();
+  const extraMaterials: THREE.Material[] = [...tex.allMaterials];
+  const collectInterior = (res: ParishInteriorBuildResult) => {
+    parishDoors.push(res.doorRig);
+    parishInteriorSwitches.push(res.interiorSwitchRig);
+    parishRoomDoors.push(...res.roomDoors);
+    parishCeilingFans.push(...res.ceilingFans);
+    parishFanSwitches.push(res.fanSwitchRig);
+    parishTaps.push(...res.taps);
+    parishSeats.push(...res.seats);
+    parishInfoBoards.push(...res.infoBoards);
+    if (res.choirPiano) parishChoirPiano = res.choirPiano;
+  };
 
   const conventLampLanterns: Array<{ x: number; y: number; z: number; yaw: number }> = [];
   let conventSwitchPos: { x: number; y: number; z: number; yaw: number } | null = null;
@@ -1037,6 +1224,14 @@ export function buildStPatricksParishBuildings(
   const gatehouseLampLanterns: Array<{ x: number; y: number; z: number; yaw: number }> = [];
   let gatehouseSwitchPos: { x: number; y: number; z: number; yaw: number } | null = null;
   let gatehouseLightCenter: { x: number; y: number; z: number } | null = null;
+
+  const allParishBuildings: ProcessedBuilding[] = [];
+  for (const id of ST_PATRICKS_PARISH_BUILDING_IDS) {
+    const pb = buildingsById.get(id);
+    if (pb) allParishBuildings.push(pb);
+  }
+  const doorFor = (pb: ProcessedBuilding) =>
+    resolveStPatricksParishDoorSpec(pb, courtyardTarget, allParishBuildings);
 
   const stJosephMain = buildingsById.get('way/531453841');
   if (stJosephMain) {
@@ -1062,6 +1257,10 @@ export function buildStPatricksParishBuildings(
             conventSwitchPos = sw;
             conventLightCenter = center;
           },
+          doorSpec: doorFor(stJosephMain),
+          tex,
+          extraMaterials,
+          collectInterior,
           onInteractiveEdgeSelected: (edge) => {
             plaqueSpecs.push({
               id: 'stpat_plaque_st_josephs_1862',
@@ -1112,6 +1311,10 @@ export function buildStPatricksParishBuildings(
           collectLampLanterns: (lanterns) => {
             conventLampLanterns.push(...lanterns);
           },
+          doorSpec: doorFor(stJosephEast),
+          tex,
+          extraMaterials,
+          collectInterior,
         },
         worldNightLightAnchors,
       ),
@@ -1155,6 +1358,10 @@ export function buildStPatricksParishBuildings(
             pastoralSwitchPos = sw;
             pastoralLightCenter = center;
           },
+          doorSpec: doorFor(pastoralHall),
+          tex,
+          extraMaterials,
+          collectInterior,
           onInteractiveEdgeSelected: (edge) => {
             plaqueSpecs.push({
               id: 'stpat_plaque_pastoral_hall',
@@ -1206,6 +1413,10 @@ export function buildStPatricksParishBuildings(
           collectLampLanterns: (lanterns) => {
             pastoralLampLanterns.push(...lanterns);
           },
+          doorSpec: doorFor(parishRectory),
+          tex,
+          extraMaterials,
+          collectInterior,
         },
         worldNightLightAnchors,
       ),
@@ -1251,6 +1462,10 @@ export function buildStPatricksParishBuildings(
               }
             }
           : undefined,
+        doorSpec: doorFor(b),
+        tex,
+        extraMaterials,
+        collectInterior,
         onInteractiveEdgeSelected: isGatehouse
           ? (edge) => {
               plaqueSpecs.push({
@@ -1331,11 +1546,43 @@ export function buildStPatricksParishBuildings(
   });
   group.add(interactiveProps.group);
   geometries.push(...interactiveProps.geometries);
+  extraMaterials.push(...interactiveProps.materials);
+
+  interactiveProps.rig.doors = parishDoors;
+  interactiveProps.rig.roomDoors = parishRoomDoors;
+  interactiveProps.rig.interiorSwitches = parishInteriorSwitches;
+  interactiveProps.rig.ceilingFans = parishCeilingFans;
+  interactiveProps.rig.fanSwitches = parishFanSwitches;
+  interactiveProps.rig.taps = parishTaps;
+  interactiveProps.rig.seats = parishSeats;
+  interactiveProps.rig.infoBoards = parishInfoBoards;
+  interactiveProps.rig.choirPiano = parishChoirPiano;
+  interactiveProps.rig.textures = tex.allTextures;
+  const baseUpdate = interactiveProps.rig.update;
+  interactiveProps.rig.update = (nightFactor: number, elapsedSeconds: number = 0, dt: number = 0.016) => {
+    baseUpdate(nightFactor, elapsedSeconds, dt);
+    for (const sw of parishInteriorSwitches) {
+      sw.update(nightFactor);
+    }
+    const step = Math.min(0.1, Math.max(0, dt));
+    for (const fan of parishCeilingFans) {
+      if (fan.isOn()) {
+        fan.pivot.rotation.y += fan.speedRadPerSec * step;
+      }
+    }
+    for (const tap of parishTaps) {
+      if (tap.isOn()) {
+        tap.waterStream.scale.x = 0.88 + Math.sin(elapsedSeconds * 18) * 0.14;
+        tap.waterStream.scale.z = 0.88 + Math.cos(elapsedSeconds * 21) * 0.14;
+      }
+    }
+    parishChoirPiano?.update(nightFactor, elapsedSeconds);
+  };
 
   return {
     group,
     geometries,
-    extraMaterials: interactiveProps.materials,
+    extraMaterials,
     interactiveRig: interactiveProps.rig,
     handledOsmIds,
     worldNightLightAnchors,

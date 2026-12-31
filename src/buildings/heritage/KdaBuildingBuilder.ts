@@ -9,6 +9,11 @@ import {
   createExtrudedFootprintGeometry,
   createPointedArchArcadeWallGeometry,
 } from './polygonGeometry';
+import { resolveKdaDoorSpecs, type KdaDoorSpec } from './kdaDoors';
+import {
+  buildKdaHollowInterior,
+  type KdaInteractiveRig,
+} from './KdaInteriorBuilder';
 
 export interface KdaBuildingBuildResult {
   group: THREE.Group;
@@ -17,6 +22,7 @@ export interface KdaBuildingBuildResult {
   setNightFactor: (nightFactor: number) => void;
   worldNightLightAnchors: NightLightAnchor[];
   interactiveShops: InteractiveShopMetadata[];
+  interactiveRig?: KdaInteractiveRig;
 }
 
 export interface KdaBuildingBuildOptions {
@@ -1581,10 +1587,11 @@ export function buildKdaBuildingSite(
     group.add(plinth);
   }
 
-  // 3. Main 4-Storey Buff-Limestone Body with True Central Courtyard Light-Well
-  const bodyGeo = createExtrudedFootprintGeometry(clean, bodyH, {
+  // 3. Upper 3-Storey Buff-Limestone Body with Central Courtyard Cutout (Ground Floor hollowed!)
+  const gndH0 = floorHeights[0];
+  const bodyGeo = createExtrudedFootprintGeometry(clean, bodyH - gndH0, {
     innerRings: innerCleanRings,
-    baseY: plinthH,
+    baseY: plinthH + gndH0,
     uvScale: 0.16,
   });
   if (bodyGeo) {
@@ -1594,6 +1601,31 @@ export function buildKdaBuildingSite(
     body.castShadow = castShadows;
     group.add(body);
   }
+
+  // 3a. Walkable Hollow Ground-Floor Wings & Open-Sky Central Chowk Courtyard
+  const doorSpecs = resolveKdaDoorSpecs(b);
+  const outerDoorByOrigEdge = new Map<number, KdaDoorSpec>();
+  const innerDoorByOrigEdge = new Map<number, KdaDoorSpec>();
+  for (const ds of doorSpecs) {
+    if (ds.isCourtyardDoor) innerDoorByOrigEdge.set(ds.edgeIndex, ds);
+    else outerDoorByOrigEdge.set(ds.edgeIndex, ds);
+  }
+  const interiorRes = buildKdaHollowInterior({
+    clean,
+    innerCleanRings,
+    doors: doorSpecs,
+    exteriorWallMat: mats.buffLimestone,
+    trimMat: mats.ochreTrim,
+    plinthMat: mats.basaltPlinth,
+    courtyardPlasterMat: mats.courtyardPlaster,
+    teakMat: mats.teakTimber,
+    wroughtIronMat: mats.wroughtIron,
+    agedBrassMat: mats.agedBrass,
+    castShadows,
+    trackGeo,
+  });
+  group.add(interiorRes.group);
+  mats.all.push(...interiorRes.extraMaterials);
 
   // 3b. Surkhi-Lime Terrace Roof Deck with Courtyard Cutout
   const roofDeckGeo = createExtrudedFootprintGeometry(clean, 0.08, {
@@ -1609,7 +1641,7 @@ export function buildKdaBuildingSite(
     group.add(roofDeck);
   }
 
-  // 3c. Ground-Level Checkered Courtyard Floor & Wholesale Market Crates inside Inner Shaft
+  // 3c. Ground-Level Checkered Courtyard Floor (hauz fountain, planters, benches & festoons live in KdaInteriorBuilder)
   if (innerCleanRings.length > 0) {
     const cwRing = innerCleanRings[0];
     const cwFloorGeo = createExtrudedFootprintGeometry(cwRing, 0.1, { baseY: 0.02, uvScale: 0.35 });
@@ -1622,25 +1654,6 @@ export function buildKdaBuildingSite(
     }
 
     const cwFrame = computeOrientedFrameFromFootprint(cwRing);
-    const cwCenterMat = new THREE.Matrix4().compose(
-      new THREE.Vector3(cwFrame.centerX, 0.12, cwFrame.centerZ),
-      new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), cwFrame.yawRadians),
-      new THREE.Vector3(1, 1, 1),
-    );
-    const unitBoxTmp = new THREE.BoxGeometry(1, 1, 1);
-    const unitCylTmp = new THREE.CylinderGeometry(0.5, 0.5, 1, 12);
-    // Central octagonal/square stone hauz (courtyard water cistern basin)
-    batcher.add(mats.ochreTrim, unitBoxTmp, cwCenterMat, 0, 0.32, 0, 0, 0, 0, 2.8, 0.64, 2.8, 0.25);
-    batcher.add(mats.basaltPlinth, unitBoxTmp, cwCenterMat, 0, 0.68, 0, 0, 0, 0, 3.05, 0.12, 3.05, 0.25);
-    batcher.add(mats.terracottaTrim, unitCylTmp, cwCenterMat, 0, 0.85, 0, 0, 0, 0, 0.9, 0.9, 0.9, 0.25);
-    // Stacked timber crates & wrapped cloth market bales in courtyard corners
-    batcher.add(mats.teakTimber, unitBoxTmp, cwCenterMat, -2.1, 0.45, -5.8, 0, 0.14, 0, 1.35, 0.9, 1.1, 0.3);
-    batcher.add(mats.clothBaleRed, unitBoxTmp, cwCenterMat, -2.0, 1.25, -5.8, 0, 0.05, 0, 1.15, 0.72, 0.95);
-    batcher.add(mats.clothBaleIndigo, unitBoxTmp, cwCenterMat, 1.9, 0.4, 5.4, 0, -0.22, 0, 1.4, 0.8, 1.0);
-    batcher.add(mats.teakTimber, unitBoxTmp, cwCenterMat, 1.9, 1.12, 5.4, 0, -0.1, 0, 1.05, 0.64, 0.85);
-    unitBoxTmp.dispose();
-    unitCylTmp.dispose();
-
     worldNightLightAnchors.push({
       x: cwFrame.centerX,
       y: plinthH + 4.8,
@@ -1883,6 +1896,8 @@ export function buildKdaBuildingSite(
 
     // ---- 5d. GROUND FLOOR CLOTH MARKET & KDA BAZAAR ARCADE + INTERACTIVE SHOPS ----
     const gndH = floorHeights[0];
+    const edgeDoor = outerDoorByOrigEdge.get(edge.idx);
+    const doorBayIdx = edgeDoor ? Math.floor(bayCount * 0.5) : -1;
     const archWallGeo = createPointedArchArcadeWallGeometry(spanW, gndH - 0.14, 0.44, bayCount, {
       archWidthRatio: 0.66,
       archSpringY: 2.3,
@@ -1893,10 +1908,18 @@ export function buildKdaBuildingSite(
       batcher.add(mats.buffLimestone, archWallGeo, em, 0, 0, 0.42, 0, 0, 0, 1, 1, 1, 0);
       archWallGeo.dispose();
     }
-    batcher.add(mats.deepShadow, unitBox, em, 0, gndH * 0.44, 0.04, 0, 0, 0, spanW, gndH * 0.84, 0.12);
+    if (doorBayIdx < 0) {
+      batcher.add(mats.deepShadow, unitBox, em, 0, gndH * 0.44, 0.04, 0, 0, 0, spanW, gndH * 0.84, 0.12);
+    }
 
     for (let bIdx = 0; bIdx < bayCount; bIdx++) {
       const bx = -spanW * 0.5 + (bIdx + 0.5) * bayW;
+      if (bIdx === doorBayIdx) {
+        // Leave walkable portal bay open straight into hollow KDA interior
+        batcher.add(mats.ochreTrim, unitBox, em, bx, 3.52, 0.62, 0, 0, 0, 0.34, 0.34, 0.22, 0.2);
+        batcher.add(mats.terracottaTrim, unitBox, em, bx, 3.55, 0.66, 0, 0, 0, 0.24, 0.28, 0.2, 0.22);
+        continue;
+      }
       const specIdx = (bIdx + edgeIdx * 3) % KDA_SHOP_CATALOG.length;
       const spec = KDA_SHOP_CATALOG[specIdx];
       const bayInnerW = Math.max(1.45, bayW - 0.65);
@@ -2126,9 +2149,12 @@ export function buildKdaBuildingSite(
     batcher.add(mats.courtyardPlaster, unitBox, em, 0, bodyH + 0.52, -0.05, 0, 0, 0, edge.len + 0.25, 1.04, 0.32, 0.18);
     batcher.add(mats.ochreTrim, unitBox, em, 0, bodyH + 1.08, -0.05, 0, 0, 0, edge.len + 0.35, 0.14, 0.4, 0.2);
 
-    // Ground floor teak godown / storage bays
+    // Ground floor teak godown / storage bays (skip courtyard portal bays!)
     const gndH = floorHeights[0];
+    const cwDoor = innerDoorByOrigEdge.get(edge.idx);
+    const cwDoorBayIdx = cwDoor ? Math.floor(bayCount * 0.5) : -1;
     for (let bIdx = 0; bIdx < bayCount; bIdx++) {
+      if (bIdx === cwDoorBayIdx) continue;
       const bx = -spanW * 0.5 + (bIdx + 0.5) * bayW;
       batcher.add(mats.deepShadow, unitBox, em, bx, gndH * 0.4, 0.04, 0, 0, 0, Math.min(1.8, bayW * 0.58), gndH * 0.72, 0.08);
       batcher.add(mats.teakTimber, unitBox, em, bx, gndH * 0.4, 0.1, 0, 0, 0, Math.min(1.65, bayW * 0.52), gndH * 0.68, 0.06);
@@ -2258,5 +2284,6 @@ export function buildKdaBuildingSite(
     setNightFactor,
     worldNightLightAnchors,
     interactiveShops,
+    interactiveRig: interiorRes.rig,
   };
 }

@@ -99,6 +99,8 @@ export interface JahangirAviaryBuildResult {
     ridgeLengthMeters: number;
   };
   drawCallCount: number;
+  update?: (elapsedSeconds: number) => void;
+  triggerBirdBoost?: () => void;
 }
 
 const CURB_BOTTOM_Y = -0.04;
@@ -1090,6 +1092,251 @@ export function buildJahangirAviary(
     drawCallCount += 1;
   }
 
+  // 10. Rich Interior Aviary Habitat (1 merged vertex-colored draw call -> #21)
+  //     Central carved stone bathing pond, 4 multi-branch roosting trees, 12 cross-perches,
+  //     16 wooden nesting boxes, 6 hanging seed feeders & lush fern/shrub clusters
+  const habParts: THREE.BufferGeometry[] = [];
+  const pushHab = (src: THREE.BufferGeometry, hex: number) => {
+    const g = src.index ? src.toNonIndexed() : src;
+    if (g !== src) src.dispose();
+    if (!g.getAttribute('normal')) g.computeVertexNormals();
+    const c = g.getAttribute('position').count;
+    if (!g.getAttribute('uv')) g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(c * 2), 2));
+    ensureUv1(g);
+    const col = new THREE.Color(hex);
+    const cols = new Float32Array(c * 3);
+    for (let i = 0; i < c; i++) {
+      cols[i * 3] = col.r;
+      cols[i * 3 + 1] = col.g;
+      cols[i * 3 + 2] = col.b;
+    }
+    g.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+    for (const k of Object.keys(g.attributes)) {
+      if (k !== 'position' && k !== 'normal' && k !== 'uv' && k !== 'uv1' && k !== 'color') g.deleteAttribute(k);
+    }
+    habParts.push(g);
+  };
+
+  // Central stepped stone bathing pond with turquoise water & pebble rim
+  const pondRim = new THREE.TorusGeometry(3.2, 0.32, 8, 22);
+  pondRim.rotateX(Math.PI * 0.5);
+  pondRim.scale(1.35, 1.0, 0.78);
+  pondRim.translate(0, 0.44, 0);
+  pushHab(pondRim, 0xb8a684);
+  const pondWater = new THREE.CircleGeometry(3.05, 22);
+  pondWater.rotateX(-Math.PI * 0.5);
+  pondWater.scale(1.32, 1.0, 0.75);
+  pondWater.translate(0, 0.48, 0);
+  pushHab(pondWater, 0x2c8e9e);
+
+  // 4 gnarled multi-branch roosting deadwood trees seated inside stone planter rings
+  const treeCoords: Array<[number, number, number]> = [
+    [-14.5, -3.2, 1.08],
+    [-12.0, 4.1, 0.96],
+    [13.8, -3.6, 1.04],
+    [14.2, 3.8, 0.98],
+  ];
+  const perchedAnchors: Array<[number, number, number, number]> = [];
+  for (const [tx, tz, ts] of treeCoords) {
+    const ring = new THREE.TorusGeometry(1.15, 0.16, 6, 14);
+    ring.rotateX(Math.PI * 0.5);
+    ring.translate(tx, 0.36, tz);
+    pushHab(ring, 0x9c8c72);
+
+    const trunk = new THREE.CylinderGeometry(0.14 * ts, 0.28 * ts, 3.6 * ts, 8);
+    trunk.translate(tx, 0.28 + 1.8 * ts, tz);
+    pushHab(trunk, 0x5c432c);
+
+    for (let b = 0; b < 5; b++) {
+      const ang = (b / 5) * Math.PI * 2 + 0.4;
+      const len = (2.1 + (b % 2) * 0.7) * ts;
+      const bY = 2.6 * ts + (b % 3) * 0.55;
+      const limb = new THREE.CylinderGeometry(0.055 * ts, 0.1 * ts, len, 6);
+      limb.rotateZ(Math.PI * 0.36);
+      limb.rotateY(ang);
+      limb.translate(tx + Math.cos(ang) * len * 0.4, bY + 0.42, tz - Math.sin(ang) * len * 0.4);
+      pushHab(limb, 0x6b4e34);
+      perchedAnchors.push([
+        tx + Math.cos(ang) * len * 0.65,
+        bY + 0.85,
+        tz - Math.sin(ang) * len * 0.65,
+        ang,
+      ]);
+      // Subtle foliage crown tuft near branch tip for natural cover
+      if (b % 2 === 0) {
+        const leaf = new THREE.DodecahedronGeometry(0.68 * ts, 0);
+        leaf.scale(1.18, 0.62, 1.0);
+        leaf.translate(tx + Math.cos(ang) * len * 0.72, bY + 0.96, tz - Math.sin(ang) * len * 0.72);
+        pushHab(leaf, b === 0 ? 0x3f6c36 : 0x4f7d3f);
+      }
+    }
+  }
+
+  // 12 horizontal bamboo/teak flight cross-perches strung inside the vault
+  for (let p = 0; p < 12; p++) {
+    const px = -colHalfL + 5.2 + (p / 11) * (colHalfL * 2 - 10.4);
+    const py = 2.75 + (p % 4) * 0.62;
+    const pSpan = colHalfW * (p % 2 === 0 ? 1.55 : 1.15);
+    const perch = new THREE.CylinderGeometry(0.05, 0.05, pSpan, 6);
+    perch.rotateX(Math.PI * 0.5);
+    perch.translate(px, py, 0);
+    pushHab(perch, 0x7c5a37);
+    perchedAnchors.push([px, py + 0.14, -pSpan * 0.25, 0]);
+    perchedAnchors.push([px, py + 0.14, pSpan * 0.2, Math.PI]);
+  }
+
+  // 16 wooden nesting boxes mounted along perimeter columns
+  for (let i = 0; i < 8; i++) {
+    const bx = -colHalfL + 5.0 + (i / 7) * (colHalfL * 2 - 10.0);
+    for (const zS of [-1, 1] as const) {
+      const bz = zS * (colHalfW - 0.34);
+      const by = 4.35 + ((i + (zS > 0 ? 1 : 0)) % 2) * 0.45;
+      const box = new THREE.BoxGeometry(0.36, 0.42, 0.3);
+      box.translate(bx, by, bz);
+      pushHab(box, 0x8f6239);
+      const roof = new THREE.BoxGeometry(0.46, 0.06, 0.38);
+      roof.rotateX(zS * -0.18);
+      roof.translate(bx, by + 0.23, bz);
+      pushHab(roof, 0x4b5d44);
+      const hole = new THREE.CylinderGeometry(0.06, 0.06, 0.04, 8);
+      hole.rotateX(Math.PI * 0.5);
+      hole.translate(bx, by + 0.05, bz - zS * 0.15);
+      pushHab(hole, 0x221a12);
+    }
+  }
+
+  // 6 hanging brass/terracotta seed & water feeder trays suspended from truss chords
+  for (let f = 0; f < 6; f++) {
+    const fx = -16 + f * 6.4;
+    const fz = (f % 2 === 0 ? -1 : 1) * 3.8;
+    const tray = new THREE.CylinderGeometry(0.38, 0.26, 0.12, 10);
+    tray.translate(fx, 3.65, fz);
+    pushHab(tray, 0xb8763e);
+    const seed = new THREE.CylinderGeometry(0.3, 0.3, 0.04, 10);
+    seed.translate(fx, 3.72, fz);
+    pushHab(seed, 0xd8b85c);
+    const wire = new THREE.CylinderGeometry(0.015, 0.015, EAVE_Y - 3.65, 5);
+    wire.translate(fx, 3.65 + (EAVE_Y - 3.65) * 0.5, fz);
+    pushHab(wire, 0x3b423f);
+  }
+
+  // Understory fern & shrub clumps encircling pond & interior corners
+  for (let s = 0; s < 22; s++) {
+    const isCorner = s < 8;
+    const sx = isCorner
+      ? (s % 2 === 0 ? -1 : 1) * (colHalfL - 2.6 - (s % 4) * 1.1)
+      : Math.cos((s / 14) * Math.PI * 2) * 5.2;
+    const sz = isCorner
+      ? (s < 4 ? -1 : 1) * (colHalfW - 2.2 - (s % 3) * 0.9)
+      : Math.sin((s / 14) * Math.PI * 2) * 3.2;
+    const shrub = new THREE.DodecahedronGeometry(0.65 + (s % 3) * 0.18, 0);
+    shrub.scale(1.25, 0.72, 1.15);
+    shrub.translate(sx, 0.52, sz);
+    pushHab(shrub, s % 2 === 0 ? 0x366530 : 0x4b7d3b);
+  }
+
+  const habGeo = trackGeo(mergeGeometries(habParts, false)!);
+  for (const g of habParts) g.dispose();
+  habGeo.computeBoundingSphere();
+  const habMesh = new THREE.Mesh(habGeo, materials.interiorHabitat);
+  habMesh.name = 'aviary_interior_habitat';
+  habMesh.castShadow = castShadows;
+  habMesh.receiveShadow = true;
+  group.add(habMesh);
+  drawCallCount += 1;
+
+  // 11. 68 Sculpted Perched & Soaring Birds (1 instanced draw call -> #22 / EXACT limit!)
+  const bParts: THREE.BufferGeometry[] = [];
+  const bBody = new THREE.ConeGeometry(0.085, 0.34, 7);
+  bBody.rotateX(Math.PI * 0.5);
+  const bHead = new THREE.SphereGeometry(0.058, 7, 6);
+  bHead.translate(0, 0.025, 0.17);
+  const bTail = new THREE.BoxGeometry(0.11, 0.015, 0.16);
+  bTail.translate(0, 0, -0.2);
+  bParts.push(bBody, bHead, bTail);
+  for (const s of [-1, 1] as const) {
+    const wing = new THREE.BoxGeometry(0.3, 0.018, 0.14);
+    wing.rotateZ(s * 0.24);
+    wing.translate(s * 0.17, 0.05, 0.02);
+    bParts.push(wing);
+  }
+  const birdGeo = trackGeo(mergeNormalized(bParts));
+  const birdSpeciesColors = [
+    0x43a84f, // rose-ringed parakeet emerald
+    0xf2efe6, // white rock pigeon
+    0x7e8a94, // grey rock pigeon
+    0x3ab2cc, // turquoise budgie
+    0xf0c93a, // yellow budgie
+    0xe65c4f, // red-cheeked lovebird
+    0x9e8260, // buff sparrow
+  ];
+  const birdCount = 68;
+  const birdInst = new THREE.InstancedMesh(birdGeo, materials.birds, birdCount);
+  birdInst.name = 'aviary_flocking_birds';
+  birdInst.castShadow = false;
+
+  const bDummy = new THREE.Object3D();
+  const bCol = new THREE.Color();
+  const perchedCount = Math.min(36, perchedAnchors.length);
+  const flyingMeta = Array.from({ length: birdCount - perchedCount }, (_, i) => ({
+    rx: 7 + (i % 6) * 2.7,
+    rz: 3.5 + (i % 5) * 1.15,
+    baseY: 4.9 + (i % 6) * 0.95,
+    speed: 0.34 + (i % 5) * 0.07,
+    phase: (i / (birdCount - perchedCount)) * Math.PI * 2,
+    dir: i % 2 === 0 ? 1 : -1,
+  }));
+
+  let lastBirdTime = 0;
+  let boostTimer = 0;
+  let extraFlightPhase = 0;
+
+  const poseAviaryBirds = (t: number) => {
+    const dt = Math.min(0.1, Math.max(0, t - lastBirdTime));
+    lastBirdTime = t;
+    if (boostTimer > 0) {
+      boostTimer = Math.max(0, boostTimer - dt);
+    }
+    const boostFactor = boostTimer > 0 ? Math.min(1, boostTimer / 1.5) : 0;
+    extraFlightPhase += dt * boostFactor * 1.45;
+    const effTime = t + extraFlightPhase;
+
+    for (let i = 0; i < perchedCount; i++) {
+      const [px, py, pz, pyaw] = perchedAnchors[i];
+      const hop = boostFactor > 0 ? Math.abs(Math.sin(t * 9.5 + i * 1.7)) * 0.18 * boostFactor : 0;
+      bDummy.position.set(px, py + Math.sin(t * 2.4 + i) * 0.015 + hop, pz);
+      bDummy.rotation.set(0.08 * Math.sin(t * 1.8 + i) - hop * 0.6, pyaw, 0);
+      const sc = 0.88 + (i % 3) * 0.14;
+      bDummy.scale.set(sc * (0.45 + boostFactor * 0.45), sc, sc);
+      bDummy.updateMatrix();
+      birdInst.setMatrixAt(i, bDummy.matrix);
+    }
+    for (let k = 0; k < flyingMeta.length; k++) {
+      const idx = perchedCount + k;
+      const m = flyingMeta[k];
+      const ang = m.phase + effTime * m.speed * m.dir;
+      const x = Math.cos(ang) * m.rx;
+      const z = Math.sin(ang) * m.rz;
+      const y = m.baseY + Math.sin(effTime * 2.1 + m.phase * 2) * 0.42 + boostFactor * 0.65;
+      bDummy.position.set(x, y, z);
+      bDummy.rotation.set(0.06, -ang + (m.dir > 0 ? Math.PI * 0.5 : -Math.PI * 0.5), 0.16 * m.dir);
+      const sc = 0.88 + (k % 3) * 0.14;
+      const flapRate = boostFactor > 0 ? 18 : 11;
+      bDummy.scale.set(sc, sc * (0.8 + Math.sin(t * flapRate + k) * 0.25), sc);
+      bDummy.updateMatrix();
+      birdInst.setMatrixAt(idx, bDummy.matrix);
+    }
+    birdInst.instanceMatrix.needsUpdate = true;
+  };
+  for (let i = 0; i < birdCount; i++) {
+    bCol.setHex(birdSpeciesColors[i % birdSpeciesColors.length]);
+    birdInst.setColorAt(i, bCol);
+  }
+  if (birdInst.instanceColor) birdInst.instanceColor.needsUpdate = true;
+  poseAviaryBirds(0);
+  group.add(birdInst);
+  drawCallCount += 1;
+
   const cameraPresets = buildCameraPresets(
     frame.centerX,
     frame.centerZ,
@@ -1119,5 +1366,9 @@ export function buildJahangirAviary(
       ridgeLengthMeters: Number((ridgeHalfLen * 2).toFixed(2)),
     },
     drawCallCount,
+    update: (elapsedSeconds: number) => poseAviaryBirds(elapsedSeconds),
+    triggerBirdBoost: () => {
+      boostTimer = 6.0;
+    },
   };
 }

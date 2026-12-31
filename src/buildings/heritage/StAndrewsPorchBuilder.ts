@@ -79,6 +79,12 @@ export interface StAndrewsPorchFacetInfo {
   openingWidthMeters: number;
 }
 
+export interface StAndrewsDoorLeafRig {
+  pivot: THREE.Group;
+  closedAngleRad: number;
+  openAngleRad: number;
+}
+
 export interface StAndrewsPorchBuildResult {
   group: THREE.Group;
   geometries: THREE.BufferGeometry[];
@@ -86,6 +92,7 @@ export interface StAndrewsPorchBuildResult {
   meanRadiusMeters: number;
   octagonVerticesUV: PorchPointUV[];
   facets: StAndrewsPorchFacetInfo[];
+  entranceDoorLeaves: StAndrewsDoorLeafRig[];
 }
 
 function shapeSignedAreaXY(pts: { x: number; y: number }[]): number {
@@ -877,37 +884,84 @@ export function buildStAndrewsOctagonalPorch(
   doorHood.position.z = 0.09;
   doorGroup.add(doorHood);
 
-  // Restrained recessed dark seasoned timber double doors (no invented carved panels or tracery)
-  const doorShape = new THREE.Shape();
-  const doorPts = buildPointedArchContour(0, spec.entranceWidth - 0.04, spec.floorY + 0.05, spec.entranceSpringY, spec.entranceApexY - 0.02, 8);
-  doorShape.moveTo(doorPts[0].x, doorPts[0].y);
-  for (let i = 1; i < doorPts.length; i++) doorShape.lineTo(doorPts[i].x, doorPts[i].y);
-  doorShape.closePath();
-  const doorLeafGeo = trackGeo(new THREE.ExtrudeGeometry(doorShape, { depth: 0.08, bevelEnabled: false }));
-  applyBoxWorldUV(doorLeafGeo, 0.55);
-  const doorLeaf = makeMesh(doorLeafGeo, materials.porchTimberDoor, `${idPrefix}_porch_entrance_door`, false);
-  doorLeaf.position.z = -spec.aisleWallT + 0.16; // deeply recessed 0.46 m behind outer wall plane
-  doorGroup.add(doorLeaf);
-
-  // Simple central meeting stile + iron strap hinges & pull handles
-  const stileGeo = trackGeo(createBoxGeometryWorldUV(0.06, spec.entranceApexY - spec.floorY - 0.12, 0.04, 0.5));
-  const stile = makeMesh(stileGeo, materials.leadCameMetal, `${idPrefix}_porch_entrance_stile`, false);
-  stile.position.set(0, (spec.entranceApexY + spec.floorY) * 0.5 - 0.02, -spec.aisleWallT + 0.25);
-  doorGroup.add(stile);
-
-  const strapGeo = trackGeo(createBoxGeometryWorldUV(0.56, 0.05, 0.025, 0.5));
-  for (const hy of [0.85, 2.05]) {
-    for (const side of [-1, 1] as const) {
-      const strap = makeMesh(strapGeo, materials.leadCameMetal, `${idPrefix}_porch_entrance_hinge_${hy > 1 ? 'top' : 'bot'}_${side < 0 ? 'w' : 'e'}`, false);
-      strap.position.set(side * (spec.entranceWidth * 0.5 - 0.30), hy, -spec.aisleWallT + 0.25);
-      doorGroup.add(strap);
-    }
-  }
+  // True jamb-hinged double seasoned teak doors opening inward into the nave (`-Z`)
+  const fullDoorPts = buildPointedArchContour(
+    0,
+    spec.entranceWidth - 0.04,
+    spec.floorY + 0.05,
+    spec.entranceSpringY,
+    spec.entranceApexY - 0.02,
+    8,
+  );
+  const halfW = (spec.entranceWidth - 0.04) * 0.5;
+  const doorZ = -spec.aisleWallT + 0.14;
+  const strapGeo = trackGeo(createBoxGeometryWorldUV(0.54, 0.05, 0.03, 0.5));
   const ringGeo = trackGeo(new THREE.TorusGeometry(0.055, 0.012, 6, 12));
+  const stileGeo = trackGeo(createBoxGeometryWorldUV(0.045, spec.entranceSpringY - spec.floorY - 0.06, 0.095, 0.5));
+  const entranceDoorLeaves: StAndrewsDoorLeafRig[] = [];
+
   for (const side of [-1, 1] as const) {
-    const pull = makeMesh(ringGeo, materials.leadCameMetal, `${idPrefix}_porch_entrance_pull_${side < 0 ? 'w' : 'e'}`, false);
-    pull.position.set(side * 0.16, 1.38, -spec.aisleWallT + 0.26);
-    doorGroup.add(pull);
+    const isWest = side < 0;
+    const pivot = new THREE.Group();
+    pivot.name = `${idPrefix}_porch_entrance_leaf_pivot_${isWest ? 'w' : 'e'}`;
+    pivot.position.set(side * halfW, 0, doorZ);
+    doorGroup.add(pivot);
+
+    // Clip arch contour cleanly to left (`x <= 0`) or right (`x >= 0`) half shifted to hinge origin (`x = 0`)
+    const leafPts: { x: number; y: number }[] = [];
+    for (const p of fullDoorPts) {
+      if (isWest && p.x <= 0.001) {
+        leafPts.push({ x: Math.min(0, p.x) + halfW, y: p.y });
+      } else if (!isWest && p.x >= -0.001) {
+        leafPts.push({ x: Math.max(0, p.x) - halfW, y: p.y });
+      }
+    }
+    const leafShape = new THREE.Shape();
+    if (leafPts.length >= 3) {
+      const ordered = shapeSignedAreaXY(leafPts) < 0 ? [...leafPts].reverse() : leafPts;
+      leafShape.moveTo(ordered[0].x, ordered[0].y);
+      for (let i = 1; i < ordered.length; i++) leafShape.lineTo(ordered[i].x, ordered[i].y);
+      leafShape.closePath();
+    } else {
+      const lx0 = isWest ? 0 : -halfW;
+      const lx1 = isWest ? halfW : 0;
+      leafShape.moveTo(lx0, spec.floorY + 0.05);
+      leafShape.lineTo(lx1, spec.floorY + 0.05);
+      leafShape.lineTo(lx1, spec.entranceSpringY);
+      leafShape.lineTo(lx0, spec.entranceSpringY);
+      leafShape.closePath();
+    }
+    const leafGeo = trackGeo(new THREE.ExtrudeGeometry(leafShape, { depth: 0.08, bevelEnabled: false }));
+    applyBoxWorldUV(leafGeo, 0.55);
+    const leafMesh = makeMesh(leafGeo, materials.porchTimberDoor, `${idPrefix}_porch_entrance_door_${isWest ? 'w' : 'e'}`, castShadows);
+    pivot.add(leafMesh);
+
+    // Meeting edge stile along center line
+    const inwardDir = isWest ? 1 : -1;
+    const edgeStile = makeMesh(stileGeo, materials.leadCameMetal, `${idPrefix}_porch_entrance_stile_${isWest ? 'w' : 'e'}`, false);
+    edgeStile.position.set(inwardDir * (halfW - 0.022), (spec.entranceSpringY + spec.floorY + 0.04) * 0.5, 0.04);
+    pivot.add(edgeStile);
+
+    // Iron strap hinges & brass ring pulls on BOTH exterior (+Z) and interior (-Z) faces
+    for (const faceZ of [-0.016, 0.096] as const) {
+      for (const hy of [0.85, 2.05]) {
+        const strap = makeMesh(strapGeo, materials.leadCameMetal, `${idPrefix}_porch_entrance_hinge_${hy > 1 ? 'top' : 'bot'}_${isWest ? 'w' : 'e'}_${faceZ > 0 ? 'ext' : 'int'}`, false);
+        strap.position.set(inwardDir * 0.28, hy, faceZ);
+        pivot.add(strap);
+      }
+      const pull = makeMesh(ringGeo, materials.interiorBrassTrim, `${idPrefix}_porch_entrance_pull_${isWest ? 'w' : 'e'}_${faceZ > 0 ? 'ext' : 'int'}`, false);
+      pull.position.set(inwardDir * (halfW - 0.14), 1.38, faceZ + (faceZ > 0 ? 0.025 : -0.025));
+      pivot.add(pull);
+    }
+
+    // Swing cleanly inward into the nave (`-Z`): west leaf (+X) -> +1.48 rad, east leaf (-X) -> -1.48 rad
+    const openAngleRad = isWest ? 1.48 : -1.48;
+    pivot.rotation.y = openAngleRad;
+    entranceDoorLeaves.push({
+      pivot,
+      closedAngleRad: 0,
+      openAngleRad,
+    });
   }
 
   // Stone threshold uniting porch floor (0.30 m) cleanly with church interior floor (0.35 m)
@@ -934,7 +988,7 @@ export function buildStAndrewsOctagonalPorch(
     entranceWidthMeters: spec.entranceWidth,
     facets: facetInfos,
     towerUnbuiltInterface: 'SA-06_reserved_untouched',
-    doorLeafCertainty: 'restrained_placeholder_original_leaf_unverified',
+    doorLeafCertainty: 'interactive_jamb_hinged_double_teak',
   };
 
   return {
@@ -944,5 +998,6 @@ export function buildStAndrewsOctagonalPorch(
     meanRadiusMeters: fit.radius,
     octagonVerticesUV: octagonVerts,
     facets: facetInfos,
+    entranceDoorLeaves,
   };
 }

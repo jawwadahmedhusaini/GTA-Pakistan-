@@ -102,6 +102,89 @@ test('Empress View (relation/12343444) builds 11-storey tower, stucco/terracotta
   built.setNightFactor(1);
   assert.ok(signMat.emissiveIntensity > dayEm, 'Night factor illuminates shop signboards');
 
+  if (built.interactiveRig) {
+    for (const tex of built.interactiveRig.textures) tex.dispose();
+  }
+  for (const g of built.geometries) g.dispose();
+  for (const m of built.extraMaterials) m.dispose();
+});
+
+import { CollisionWorld } from '../../physics/collisionWorld';
+import {
+  buildEmpressViewColliders,
+  EMPRESS_VIEW_PLINTH_H,
+  resolveEmpressViewDoorSpecs,
+  sampleEmpressViewElevation,
+} from './empressViewDoors';
+
+test('Empress View hollow commercial podium & tower lobby has dual portals, colliders, elevation ramp, 8 detailed shops & washroom', () => {
+  const ds: ProcessedMapDataset = JSON.parse(
+    fs.readFileSync('data/karachi-cache/processed-karachi-saddar-v1.json', 'utf8'),
+  );
+  const empressView = ds.buildings.find((b) => b.osmId === 'relation/12343444');
+  assert.ok(empressView, 'Empress View OSM entry exists');
+
+  const doors = resolveEmpressViewDoorSpecs(empressView);
+  assert.equal(doors.length, 2, 'Expected Main Lobby and Side Arcade entrance portals');
+
+  const colWorld = new CollisionWorld();
+  colWorld.registerMany(buildEmpressViewColliders(empressView));
+  for (const door of doors) {
+    assert.equal(colWorld.isPointBlocked(door.centerX, door.centerZ, 0.35), false, `${door.id} starts open & passable`);
+    assert.equal(colWorld.setColliderActive(door.colliderId, true), true);
+    assert.equal(colWorld.isPointBlocked(door.centerX, door.centerZ, 0.35), true, `${door.id} blocks when closed`);
+    colWorld.setColliderActive(door.colliderId, false);
+
+    const yOut = sampleEmpressViewElevation(
+      door.centerX + door.outX * (door.stepRun + 0.08),
+      door.centerZ + door.outZ * (door.stepRun + 0.08),
+      empressView,
+      doors,
+    );
+    const yMid = sampleEmpressViewElevation(
+      door.centerX + door.outX * (door.stepRun * 0.5),
+      door.centerZ + door.outZ * (door.stepRun * 0.5),
+      empressView,
+      doors,
+    );
+    const yIn = sampleEmpressViewElevation(
+      door.centerX - door.outX * 2.5,
+      door.centerZ - door.outZ * 2.5,
+      empressView,
+      doors,
+    );
+    assert.ok(yOut < yMid && yMid < yIn, `Expected rising elevation on ${door.id} steps`);
+    assert.ok(Math.abs(yIn - EMPRESS_VIEW_PLINTH_H) < 1e-3, `Interior floor stays at ${EMPRESS_VIEW_PLINTH_H}m`);
+  }
+
+  const built = buildEmpressViewSite(empressView, { castShadows: false, textureSize: 128, anisotropy: 1 });
+  const rig = built.interactiveRig;
+  assert.ok(rig, 'interactiveRig returned for Empress View');
+  assert.equal(rig.doors.length, 2, '2 interactive street double doors');
+  assert.ok(rig.textures.length >= 30, `Expected >= 30 procedural interior textures, got ${rig.textures.length}`);
+  assert.ok(rig.ceilingFans.length >= 6, `Expected >= 6 ceiling fans, got ${rig.ceilingFans.length}`);
+  assert.ok(rig.taps.length >= 2, `Expected >= 2 washroom taps, got ${rig.taps.length}`);
+  assert.ok(rig.seats.length >= 5, `Expected >= 5 sittable seats, got ${rig.seats.length}`);
+  assert.ok(rig.infoBoards.length >= 1, `Expected >= 1 readable info board, got ${rig.infoBoards.length}`);
+
+  // Ceiling fan switch spins/stops fans
+  const fan0 = rig.ceilingFans[0];
+  rig.fanSwitch.setOn(true);
+  const rot0 = fan0.pivot.rotation.y;
+  rig.update(0.3, 1.0, 0.25);
+  assert.ok(fan0.pivot.rotation.y !== rot0, 'Ceiling fan spins when switch ON');
+  rig.fanSwitch.setOn(false);
+  const rotStop = fan0.pivot.rotation.y;
+  rig.update(0.3, 2.0, 0.25);
+  assert.equal(fan0.pivot.rotation.y, rotStop, 'Ceiling fan stops when switch OFF');
+
+  // Washroom tap toggles water stream
+  rig.taps[0].setOn(true);
+  assert.equal(rig.taps[0].waterStream.visible, true);
+  rig.taps[0].setOn(false);
+  assert.equal(rig.taps[0].waterStream.visible, false);
+
+  for (const tex of rig.textures) tex.dispose();
   for (const g of built.geometries) g.dispose();
   for (const m of built.extraMaterials) m.dispose();
 });

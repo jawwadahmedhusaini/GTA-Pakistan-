@@ -1257,16 +1257,9 @@ export function buildStAndrewsInterior(
     jamb.position.set(side * (innerDoorBandR + 0.10), (opts.entranceSpringY + floorTopY) * 0.5, -0.06);
     doorGrp.add(jamb);
   }
-  const innerDoorLeafGeo = trackGeo(
-    createPointedArchFaceGeo(opts.entranceWidth - 0.06, floorTopY + 0.01, opts.entranceSpringY, opts.entranceApexY - 0.03, 8),
-  );
-  const innerDoorLeaf = makeMesh(innerDoorLeafGeo, materials.porchTimberDoor, `${doorGrp.name}_inner_leaf`, false);
-  innerDoorLeaf.position.set(0, 0, 0.14);
-  innerDoorLeaf.rotation.y = Math.PI;
-  const innerStileGeo = trackGeo(createBoxGeometryWorldUV(0.06, opts.entranceApexY - floorTopY - 0.14, 0.04, 0.55));
-  const innerStile = makeMesh(innerStileGeo, materials.leadCameMetal, `${doorGrp.name}_stile`, false);
-  innerStile.position.set(0, (opts.entranceApexY + floorTopY) * 0.5 - 0.02, 0.12);
-  doorGrp.add(innerDoorArch, innerDoorLeaf, innerStile);
+  // Keep carved stone interior doorway reveal unobstructed so swinging the porch
+  // double teak doors open reveals a true clear sightline straight into the nave.
+  doorGrp.add(innerDoorArch);
 
   // =========================================================================
   // 8. RESTRAINED LOCALIZED DAYLIGHT FILL (strictly inside nave envelope)

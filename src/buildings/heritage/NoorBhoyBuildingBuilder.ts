@@ -9,6 +9,14 @@ import {
   createExtrudedFootprintGeometry,
   createPointedArchArcadeWallGeometry,
 } from './polygonGeometry';
+import {
+  resolveNoorBhoyDoorSpecs,
+  type NoorBhoyDoorSpec,
+} from './noorBhoyDoors';
+import {
+  buildNoorBhoyHollowInterior,
+  type NoorBhoyInteractiveRig,
+} from './NoorBhoyInteriorBuilder';
 
 export interface NoorBhoyBuildingBuildResult {
   group: THREE.Group;
@@ -17,6 +25,7 @@ export interface NoorBhoyBuildingBuildResult {
   setNightFactor: (nightFactor: number) => void;
   worldNightLightAnchors: NightLightAnchor[];
   interactiveShops: InteractiveShopMetadata[];
+  interactiveRig?: NoorBhoyInteractiveRig;
 }
 
 export interface NoorBhoyBuildingBuildOptions {
@@ -1487,10 +1496,11 @@ export function buildNoorBhoyBuildingSite(
     group.add(plinth);
   }
 
-  // 3. Main 4-Storey Honey Gizri Sandstone Body along Exact U-Shaped Polygon
-  const bodyGeo = createExtrudedFootprintGeometry(clean, bodyH, {
+  // 3. Upper 3-Storey Honey Gizri Sandstone Body (Ground Floor hollowed for walkable arcade!)
+  const gndH0 = floorHeights[0];
+  const bodyGeo = createExtrudedFootprintGeometry(clean, bodyH - gndH0, {
     innerRings: b.innerRingsLocal,
-    baseY: plinthH,
+    baseY: plinthH + gndH0,
     uvScale: 0.16,
   });
   if (bodyGeo) {
@@ -1500,6 +1510,24 @@ export function buildNoorBhoyBuildingSite(
     body.castShadow = castShadows;
     group.add(body);
   }
+
+  // 3a. Walkable Hollow Ground-Floor Bohri Bazaar Arcade & Heritage Shops
+  const doorSpecs = resolveNoorBhoyDoorSpecs(b);
+  const doorByOrigEdge = new Map<number, NoorBhoyDoorSpec>();
+  for (const ds of doorSpecs) doorByOrigEdge.set(ds.edgeIndex, ds);
+  const interiorRes = buildNoorBhoyHollowInterior({
+    clean,
+    doors: doorSpecs,
+    exteriorWallMat: mats.honeyAshlar,
+    trimMat: mats.carvedTrimStone,
+    plinthMat: mats.basaltPlinth,
+    wroughtIronMat: mats.wroughtIron,
+    agedBrassMat: mats.agedBrass,
+    castShadows,
+    trackGeo,
+  });
+  group.add(interiorRes.group);
+  mats.all.push(...interiorRes.extraMaterials);
 
   // 3b. Surkhi-Lime Terrace Roof Deck
   const roofDeckGeo = createExtrudedFootprintGeometry(clean, 0.08, {
@@ -1794,7 +1822,11 @@ export function buildNoorBhoyBuildingSite(
         batcher.add(mats.honeyAshlar, archWallGeo, em, 0, 0, 0.42, 0, 0, 0, 1, 1, 1, 0);
         archWallGeo.dispose();
       }
-      batcher.add(mats.deepShadow, unitBox, em, 0, gndH * 0.44, 0.04, 0, 0, 0, spanW, gndH * 0.84, 0.12);
+      const edgeDoor = doorByOrigEdge.get(edge.idx);
+      const doorBayIdx = edgeDoor ? Math.floor(bayCount * 0.5) : -1;
+      if (!edgeDoor) {
+        batcher.add(mats.deepShadow, unitBox, em, 0, gndH * 0.44, 0.04, 0, 0, 0, spanW, gndH * 0.84, 0.12);
+      }
 
       for (let bIdx = 0; bIdx < bayCount; bIdx++) {
         const bx = -spanW * 0.5 + (bIdx + 0.5) * bayW;
@@ -1804,6 +1836,11 @@ export function buildNoorBhoyBuildingSite(
 
         batcher.add(mats.carvedTrimStone, unitBox, em, bx, 3.58, 0.62, 0, 0, 0, 0.34, 0.38, 0.22, 0.2);
         batcher.add(mats.warmKeystone, unitBox, em, bx, 3.62, 0.66, 0, 0, 0, 0.24, 0.3, 0.2, 0.22);
+
+        if (bIdx === doorBayIdx) {
+          // Open entrance portal bay — leaves clear headroom for the walkable double teak doors
+          continue;
+        }
 
         const statusSeed = (bIdx * 5 + edgeIdx * 9) % 10;
         const status: 'open' | 'half_open' | 'closed' =
@@ -2115,5 +2152,6 @@ export function buildNoorBhoyBuildingSite(
     setNightFactor,
     worldNightLightAnchors,
     interactiveShops,
+    interactiveRig: interiorRes.rig,
   };
 }

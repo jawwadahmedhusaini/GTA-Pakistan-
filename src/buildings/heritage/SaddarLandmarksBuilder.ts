@@ -35,20 +35,40 @@ import {
 } from './StPatricksParishBuildingsBuilder';
 import type { StPatricksParishInteractiveRig } from './StPatricksParishPropsBuilder';
 import { buildStAndrewsKirk } from './StAndrewsKirkBuilder';
+import {
+  extractStAndrewsPrecinctEdges,
+  resolveStAndrewsCompoundGates,
+  resolveStAndrewsKirkFrame,
+  stAndrewsLocalToWorld,
+} from './stAndrewsColliders';
+import {
+  buildStAndrewsCompoundProps,
+  type StAndrewsCompoundInteractiveRig,
+  type StAndrewsInteriorInteractiveRig,
+} from './StAndrewsPropsBuilder';
 import { buildJahangirParkSite } from './JahangirParkBuilder';
+import type { JahangirParkInteractiveRig } from './JahangirParkInteractiveRig';
 import { buildJahangirAviary } from './JahangirAviaryBuilder';
 import { buildRainbowCentreSite } from './RainbowCentreBuilder';
 import { buildGadhiallyBuildingSite } from './GadhiallyBuildingBuilder';
+import type { GadhiallyInteractiveRig } from './GadhiallyInteriorBuilder';
+import type { RainbowInteractiveRig } from './RainbowInteriorBuilder';
 import { buildEmpressViewSite } from './EmpressViewBuilder';
+import type { EmpressViewInteractiveRig } from './EmpressViewInteriorBuilder';
 import { buildNoorBhoyBuildingSite } from './NoorBhoyBuildingBuilder';
+import type { NoorBhoyInteractiveRig } from './NoorBhoyInteriorBuilder';
 import { buildKdaBuildingSite } from './KdaBuildingBuilder';
+import type { KdaInteractiveRig } from './KdaInteriorBuilder';
 import { buildStateLifeBuildingSite } from './StateLifeBuildingBuilder';
+import type { StateLifeInteractiveRig } from './StateLifeInteriorBuilder';
 import { buildParsiFireTempleSite } from './ParsiFireTempleBuilder';
 
 export interface SaddarLandmarksBuildResult {
   group: THREE.Group;
   geometries: THREE.BufferGeometry[];
   extraMaterials?: THREE.Material[];
+  extraTextures?: THREE.Texture[];
+  animators?: Array<(elapsedSeconds: number, nightFactor?: number) => void>;
   nightFactorCallbacks?: Array<(nightFactor: number) => void>;
   landmarkIds: string[];
   handledBuildingOsmIds: Set<string>;
@@ -58,6 +78,15 @@ export interface SaddarLandmarksBuildResult {
   christTheKingRig?: ChristTheKingInteractiveRig;
   stPatricksCathedralRig?: StPatricksPortalDoorsInteractiveRig;
   stPatricksParishRig?: StPatricksParishInteractiveRig;
+  stAndrewsCompoundRig?: StAndrewsCompoundInteractiveRig;
+  stAndrewsKirkRig?: StAndrewsInteriorInteractiveRig;
+  gadhiallyRig?: GadhiallyInteractiveRig;
+  rainbowRig?: RainbowInteractiveRig;
+  empressViewRig?: EmpressViewInteractiveRig;
+  noorBhoyRig?: NoorBhoyInteractiveRig;
+  kdaRig?: KdaInteractiveRig;
+  stateLifeRig?: StateLifeInteractiveRig;
+  jahangirParkRig?: JahangirParkInteractiveRig;
 }
 
 const HERO_LANDMARK_OSM_IDS = new Set<string>([
@@ -644,94 +673,188 @@ function buildChurchPrecinctCompound(
   castShadows: boolean,
   trackGeo: <T extends THREE.BufferGeometry>(g: T) => T,
   makeMesh: (geo: THREE.BufferGeometry, mat: THREE.Material, name: string, cast?: boolean) => THREE.Mesh,
-  options: { id: string },
-): THREE.Group {
+  extraMaterials: THREE.Material[],
+  geometries: THREE.BufferGeometry[],
+  options: { id: string; kirk?: ProcessedBuilding },
+): {
+  group: THREE.Group;
+  compoundRig?: StAndrewsCompoundInteractiveRig;
+  lightAnchors: NightLightAnchor[];
+} {
   const group = new THREE.Group();
   group.name = `hero_${options.id}_compound`;
+  const lightAnchors: NightLightAnchor[] = [];
   const clean = cleanOpenRing(lu.pointsLocal);
-  if (clean.length < 3) return group;
+  if (clean.length < 3) return { group, lightAnchors };
 
   const baseGeo = createExtrudedFootprintGeometry(clean, 0.12, { baseY: 0.0, uvScale: 0.12 });
   if (baseGeo) {
     group.add(makeMesh(trackGeo(baseGeo), materials.parkLawnTurf, `${options.id}_compound_ground`, false));
   }
 
-  // Sandstone dwarf wall & wrought-iron pickets framing the church compound
-  const edges = extractPolygonEdges(clean, 4.0);
+  const kirkFrame = resolveStAndrewsKirkFrame(options.kirk);
+  const gates = kirkFrame ? resolveStAndrewsCompoundGates(clean, kirkFrame) : [];
+  const precinctEdges = extractStAndrewsPrecinctEdges(clean, 4.0);
+  const gatesByEdge = new Map<number, typeof gates>();
+  for (const g of gates) {
+    const arr = gatesByEdge.get(g.edgeIndex) ?? [];
+    arr.push(g);
+    gatesByEdge.set(g.edgeIndex, arr);
+  }
+
+  // Sandstone dwarf wall & wrought-iron pickets cleanly split around each gate opening
   const pierGeo = trackGeo(createBoxGeometryWorldUV(0.56, 1.75, 0.56, 0.24));
   const picketGeo = trackGeo(new THREE.BoxGeometry(0.055, 0.88, 0.055));
-  edges.forEach((edge, i) => {
-    const wallGeo = trackGeo(createBoxGeometryWorldUV(edge.len, 0.62, 0.36, 0.22));
-    const wall = makeMesh(wallGeo, materials.gizriSandstone, `${options.id}_cwall_${i}`, false);
-    wall.position.set(edge.midX - edge.outX * 0.2, 0.31, edge.midZ - edge.outZ * 0.2);
-    wall.rotation.y = edge.yaw;
+
+  const addWallSegment = (
+    segKey: string,
+    ax: number,
+    az: number,
+    bx: number,
+    bz: number,
+    outX: number,
+    outZ: number,
+    yaw: number,
+  ) => {
+    const segLen = Math.hypot(bx - ax, bz - az);
+    if (segLen < 0.4) return;
+    const midX = (ax + bx) * 0.5 - outX * 0.2;
+    const midZ = (az + bz) * 0.5 - outZ * 0.2;
+
+    const wallGeo = trackGeo(createBoxGeometryWorldUV(segLen, 0.62, 0.36, 0.22));
+    const wall = makeMesh(wallGeo, materials.gizriSandstone, `${options.id}_cwall_${segKey}`, false);
+    wall.position.set(midX, 0.31, midZ);
+    wall.rotation.y = yaw;
     group.add(wall);
 
     const fenceGrp = new THREE.Group();
-    fenceGrp.position.set(edge.midX - edge.outX * 0.2, 0.62, edge.midZ - edge.outZ * 0.2);
-    fenceGrp.rotation.y = edge.yaw;
+    fenceGrp.position.set(midX, 0.62, midZ);
+    fenceGrp.rotation.y = yaw;
     group.add(fenceGrp);
 
-    const railGeo = trackGeo(new THREE.BoxGeometry(edge.len, 0.06, 0.08));
-    const topR = makeMesh(railGeo, materials.wroughtIron, `${options.id}_crail_${i}`, false);
+    const railGeo = trackGeo(new THREE.BoxGeometry(segLen, 0.06, 0.08));
+    const topR = makeMesh(railGeo, materials.wroughtIron, `${options.id}_crail_${segKey}`, false);
     topR.position.y = 0.85;
     fenceGrp.add(topR);
 
-    const piers = Math.max(1, Math.floor(edge.len / 9.5));
+    const piers = Math.max(1, Math.floor(segLen / 9.5));
     for (let p = 0; p <= piers; p++) {
-      const px = -edge.len * 0.48 + (p / piers) * (edge.len * 0.96);
-      const pier = makeMesh(pierGeo, materials.redSandstoneTrim, `${options.id}_cpier_${i}_${p}`, false);
+      const px = -segLen * 0.48 + (p / piers) * (segLen * 0.96);
+      const pier = makeMesh(pierGeo, materials.redSandstoneTrim, `${options.id}_cpier_${segKey}_${p}`, false);
       pier.position.set(px, 0.25, 0);
       fenceGrp.add(pier);
     }
 
-    const pickets = Math.min(36, Math.max(4, Math.floor(edge.len / 1.0)));
+    const pickets = Math.min(36, Math.max(2, Math.floor(segLen / 1.05)));
     for (let k = 0; k < pickets; k++) {
-      const kx = -edge.len * 0.47 + (k / Math.max(1, pickets - 1)) * (edge.len * 0.94);
-      const bar = makeMesh(picketGeo, materials.wroughtIron, `${options.id}_cbar_${i}_${k}`, false);
+      const kx = -segLen * 0.47 + (k / Math.max(1, pickets - 1)) * (segLen * 0.94);
+      const bar = makeMesh(picketGeo, materials.wroughtIron, `${options.id}_cbar_${segKey}_${k}`, false);
       bar.position.set(kx, 0.44, 0);
       fenceGrp.add(bar);
     }
+  };
+
+  precinctEdges.forEach((edge) => {
+    const edgeGates = gatesByEdge.get(edge.index) ?? [];
+    if (edgeGates.length === 0) {
+      addWallSegment(`${edge.index}`, edge.a.x, edge.a.z, edge.b.x, edge.b.z, edge.outX, edge.outZ, edge.yaw);
+    } else {
+      const gate = edgeGates[0];
+      addWallSegment(`${edge.index}_a`, edge.a.x, edge.a.z, gate.pierL.x, gate.pierL.z, edge.outX, edge.outZ, edge.yaw);
+      addWallSegment(`${edge.index}_b`, gate.pierR.x, gate.pierR.z, edge.b.x, edge.b.z, edge.outX, edge.outZ, edge.yaw);
+    }
   });
 
-  // St. Andrew's Kirk manicured flagstone approach path, trimmed floral hedges, and lamp posts
-  const frame = computeOrientedFrameFromFootprint(clean);
-  const lampPostGeo = trackGeo(new THREE.CylinderGeometry(0.06, 0.1, 3.6, 8));
-  const lampGlobeGeo = trackGeo(new THREE.SphereGeometry(0.22, 10, 8));
+  // Aligned flagstone walkways connecting South & East gates directly to the Octagonal Porch forecourt
+  const addFlagstoneWalk = (name: string, ax: number, az: number, bx: number, bz: number, width: number) => {
+    const dx = bx - ax;
+    const dz = bz - az;
+    const len = Math.hypot(dx, dz);
+    if (len < 1.0) return;
+    const slabGeo = trackGeo(createBoxGeometryWorldUV(width, 0.045, len + 0.6, 0.24));
+    const slab = makeMesh(slabGeo, materials.parkStonePath, name, false);
+    slab.position.set((ax + bx) * 0.5, 0.14, (az + bz) * 0.5);
+    slab.rotation.y = Math.atan2(dx, dz);
+    group.add(slab);
+  };
 
-  const pathLen = Math.min(34, frame.depthV * 0.72);
-  const approachGeo = trackGeo(createBoxGeometryWorldUV(4.2, 0.12, pathLen, 0.24));
-  const approach = makeMesh(approachGeo, materials.parkStonePath, `${options.id}_kirk_walk`, false);
-  approach.position.set(-328, 0.12, 132);
-  approach.rotation.y = frame.yawRadians;
-  group.add(approach);
+  let compoundRig: StAndrewsCompoundInteractiveRig | undefined;
+  if (kirkFrame) {
+    const porchApron = stAndrewsLocalToWorld(kirkFrame.porchCenterU, 5.2, kirkFrame);
+    const towerForecourt = stAndrewsLocalToWorld(kirkFrame.uEastOuter + 2.8, -2.675, kirkFrame);
+    const southGate = gates.find((g) => g.tag === 'south');
+    const eastGate = gates.find((g) => g.tag === 'east');
+    const westGate = gates.find((g) => g.tag === 'west');
 
-  const hedgeCurbGeo = trackGeo(createBoxGeometryWorldUV(3.6, 0.22, 1.8, 0.24));
-  const hedgeGeo = trackGeo(createBoxGeometryWorldUV(3.1, 0.62, 1.35, 0.35));
-  for (const [sx, sz] of [
-    [-6.5, 139],
-    [6.5, 139],
-    [-6.5, 127],
-    [6.5, 127],
-  ]) {
-    const px = -328 + sx;
-    if (pointInPolygonXZ({ x: px, z: sz }, clean)) {
-      const curb = makeMesh(hedgeCurbGeo, materials.redSandstoneTrim, `${options.id}_kirk_hcurb_${sx}_${sz}`, false);
-      curb.position.set(px, 0.14, sz);
-      const hedge = makeMesh(hedgeGeo, materials.floralHedgeFoliage, `${options.id}_kirk_hedge_${sx}_${sz}`, false);
-      hedge.position.set(px, 0.52, sz);
-      const post = makeMesh(lampPostGeo, materials.wroughtIron, `${options.id}_kirk_lamp_${sx}_${sz}`, false);
-      post.position.set(px + (sx < 0 ? 2.6 : -2.6), 1.85, sz);
-      const globe = makeMesh(lampGlobeGeo, materials.marketLanternGlow, `${options.id}_kirk_globe_${sx}_${sz}`, false);
-      globe.position.set(px + (sx < 0 ? 2.6 : -2.6), 3.74, sz);
-      group.add(curb, hedge, post, globe);
+    if (southGate) {
+      addFlagstoneWalk(`${options.id}_walk_south`, southGate.center.x, southGate.center.z, porchApron.x, porchApron.z, 4.4);
+    }
+    if (eastGate) {
+      addFlagstoneWalk(`${options.id}_walk_east`, eastGate.center.x, eastGate.center.z, towerForecourt.x, towerForecourt.z, 3.6);
+      addFlagstoneWalk(`${options.id}_walk_tower_to_porch`, towerForecourt.x, towerForecourt.z, porchApron.x, porchApron.z, 3.2);
+    }
+    if (westGate) {
+      const westCorner = stAndrewsLocalToWorld(kirkFrame.uWestOuter - 2.2, 4.5, kirkFrame);
+      addFlagstoneWalk(`${options.id}_walk_west`, westGate.center.x, westGate.center.z, westCorner.x, westCorner.z, 2.4);
+      addFlagstoneWalk(`${options.id}_walk_west_to_porch`, westCorner.x, westCorner.z, porchApron.x, porchApron.z, 2.4);
+    }
+
+    // Small paved forecourt pad in front of the octagonal porch
+    const apronGeo = trackGeo(createBoxGeometryWorldUV(9.6, 0.045, 5.8, 0.22));
+    const apron = makeMesh(apronGeo, materials.parkStonePath, `${options.id}_porch_forecourt`, false);
+    apron.position.set(porchApron.x, 0.142, porchApron.z);
+    apron.rotation.y = kirkFrame.yawRadians;
+    group.add(apron);
+
+    // Interactive gates, Scottish Celtic Cross memorial, teak benches, plaques & toggleable lamps
+    const builtProps = buildStAndrewsCompoundProps({
+      gates,
+      frame: kirkFrame,
+      materials,
+      castShadows,
+      geometries,
+      extraMaterials,
+    });
+    group.add(builtProps.group);
+    compoundRig = builtProps.rig;
+    for (const anchor of builtProps.lightAnchors) {
+      lightAnchors.push({
+        x: anchor.x,
+        y: anchor.y,
+        z: anchor.z,
+        colorHex: 0xffc375,
+        maxIntensity: 24,
+        distance: 28,
+      });
     }
   }
 
-  // Perimeter shade trees inside compound away from St. Andrew's Kirk structure
+  // Trimmed floral hedges flanking the octagonal porch forecourt
+  if (kirkFrame) {
+    const hedgeCurbGeo = trackGeo(createBoxGeometryWorldUV(3.4, 0.22, 1.4, 0.24));
+    const hedgeGeo = trackGeo(createBoxGeometryWorldUV(2.9, 0.58, 1.0, 0.35));
+    for (const [lu, lv] of [
+      [kirkFrame.porchCenterU - 5.2, 6.4],
+      [kirkFrame.porchCenterU + 5.6, 6.4],
+      [kirkFrame.uCenter + 5.2, 11.4],
+      [kirkFrame.uCenter - 2.6, 15.6],
+    ] as const) {
+      const wp = stAndrewsLocalToWorld(lu, lv, kirkFrame);
+      if (!pointInPolygonXZ(wp, clean)) continue;
+      const curb = makeMesh(hedgeCurbGeo, materials.redSandstoneTrim, `${options.id}_kirk_hcurb_${Math.round(lu)}_${Math.round(lv)}`, false);
+      curb.position.set(wp.x, 0.14, wp.z);
+      curb.rotation.y = kirkFrame.yawRadians;
+      const hedge = makeMesh(hedgeGeo, materials.floralHedgeFoliage, `${options.id}_kirk_hedge_${Math.round(lu)}_${Math.round(lv)}`, false);
+      hedge.position.set(wp.x, 0.50, wp.z);
+      hedge.rotation.y = kirkFrame.yawRadians;
+      group.add(curb, hedge);
+    }
+  }
+
+  // Perimeter shade trees inside compound away from St. Andrew's Kirk structure & gate walkways
   const trunkGeo = trackGeo(createForkedNeemTrunkGeometry());
   const canopyGeo = trackGeo(createOrganicNeemCanopyGeometry());
-  edges.forEach((edge, i) => {
+  precinctEdges.forEach((edge, i) => {
     if (edge.len < 12) return;
     const treeCount = Math.min(4, Math.floor(edge.len / 18));
     for (let t = 0; t < treeCount; t++) {
@@ -741,9 +864,8 @@ function buildChurchPrecinctCompound(
       const px = edge.midX + alongX - edge.outX * 3.6;
       const pz = edge.midZ + alongZ - edge.outZ * 3.6;
       if (!pointInPolygonXZ({ x: px, z: pz }, clean)) continue;
-      if (Math.hypot(px - -328, pz - 114) < 20) {
-        continue;
-      }
+      if (Math.hypot(px - -328, pz - 114) < 22) continue;
+      if (gates.some((g) => Math.hypot(px - g.center.x, pz - g.center.z) < 7.5)) continue;
       const tr = makeMesh(trunkGeo, materials.neemTreeBark, `${options.id}_tree_tr_${i}_${t}`, castShadows);
       tr.position.set(px, 0.12, pz);
       tr.rotation.y = (i + t) * 1.1;
@@ -756,7 +878,7 @@ function buildChurchPrecinctCompound(
     }
   });
 
-  return group;
+  return { group, compoundRig, lightAnchors };
 }
 
 
@@ -1067,7 +1189,12 @@ export function buildSaddarHeroLandmarks(
   let stateLifeLightAnchors: NightLightAnchor[] = [];
   let parsiTempleLightAnchors: NightLightAnchor[] = [];
 
+  const animators: Array<(elapsedSeconds: number, nightFactor?: number) => void> = [];
+  const extraTextures: THREE.Texture[] = [];
+
   // 1. Land Use Hero Anchors: Jahangir Park (way/313212947), St. Patrick's Compound (way/681523987), St. Andrew's Compound (way/909203137)
+  let jahangirParkRig: JahangirParkInteractiveRig | undefined;
+  let aviaryBirdBoostRef: (() => void) | undefined;
   const jehangirPark = dataset.landUse.find(
     (lu) => lu.osmId === 'way/313212947' || /jehangir|jahangir/i.test(lu.name ?? ''),
   );
@@ -1075,12 +1202,16 @@ export function buildSaddarHeroLandmarks(
     const builtPark = buildJahangirParkSite(jehangirPark, dataset, materials, castShadows, {
       textureSize: castShadows ? 1024 : 512,
       anisotropy: castShadows ? 8 : 4,
+      onTriggerAviaryBirds: () => aviaryBirdBoostRef?.(),
     });
     root.add(builtPark.group);
     geometries.push(...builtPark.geometries);
     extraMaterials.push(...builtPark.extraMaterials);
+    if (builtPark.richMaterials) extraTextures.push(...builtPark.richMaterials.ownedTextures);
+    if (builtPark.update) animators.push(builtPark.update);
     nightFactorCallbacks.push(builtPark.setNightFactor);
     jahangirLightAnchors = builtPark.worldNightLightAnchors;
+    jahangirParkRig = builtPark.interactiveRig;
     handledLandUseOsmIds.add(jehangirPark.osmId);
     landmarkIds.push(jehangirPark.osmId);
   }
@@ -1112,12 +1243,26 @@ export function buildSaddarHeroLandmarks(
   }
 
   const stAndrewsCompound = dataset.landUse.find((lu) => lu.osmId === 'way/909203137');
+  const stAndrewsBuildingForCompound = dataset.buildings.find((b) => b.osmId === 'way/782313857');
+  let stAndrewsCompoundRig: StAndrewsCompoundInteractiveRig | undefined;
+  let stAndrewsLightAnchors: NightLightAnchor[] = [];
   if (stAndrewsCompound) {
-    root.add(
-      buildChurchPrecinctCompound(stAndrewsCompound, materials, castShadows, trackGeo, makeMesh, {
+    const builtSaCompound = buildChurchPrecinctCompound(
+      stAndrewsCompound,
+      materials,
+      castShadows,
+      trackGeo,
+      makeMesh,
+      extraMaterials,
+      geometries,
+      {
         id: 'saint_andrews',
-      }),
+        kirk: stAndrewsBuildingForCompound,
+      },
     );
+    root.add(builtSaCompound.group);
+    stAndrewsCompoundRig = builtSaCompound.compoundRig;
+    stAndrewsLightAnchors = builtSaCompound.lightAnchors;
     handledLandUseOsmIds.add(stAndrewsCompound.osmId);
     landmarkIds.push(stAndrewsCompound.osmId);
   }
@@ -1144,10 +1289,18 @@ export function buildSaddarHeroLandmarks(
     });
     geometries.push(...builtAviary.geometries);
     extraMaterials.push(...builtAviary.extraMaterials);
+    if (builtAviary.update) {
+      const avUpdate = builtAviary.update;
+      animators.push((elapsedSeconds: number) => avUpdate(elapsedSeconds));
+    }
+    if (builtAviary.triggerBirdBoost) {
+      aviaryBirdBoostRef = builtAviary.triggerBirdBoost;
+    }
     addHero(jpAviaryBuilding.osmId, builtAviary.group);
   }
 
   const rainbow = buildingsById.get('way/354298947');
+  let rainbowRig: RainbowInteractiveRig | undefined;
   if (rainbow) {
     const builtRainbow = buildRainbowCentreSite(rainbow, {
       castShadows,
@@ -1158,10 +1311,12 @@ export function buildSaddarHeroLandmarks(
     extraMaterials.push(...builtRainbow.extraMaterials);
     nightFactorCallbacks.push(builtRainbow.setNightFactor);
     rainbowLightAnchors = builtRainbow.worldNightLightAnchors;
+    rainbowRig = builtRainbow.interactiveRig;
     addHero(rainbow.osmId, builtRainbow.group);
   }
 
   const gadhially = buildingsById.get('way/724176557');
+  let gadhiallyRig: GadhiallyInteractiveRig | undefined;
   if (gadhially) {
     const builtGadhially = buildGadhiallyBuildingSite(gadhially, {
       castShadows,
@@ -1172,10 +1327,12 @@ export function buildSaddarHeroLandmarks(
     extraMaterials.push(...builtGadhially.extraMaterials);
     nightFactorCallbacks.push(builtGadhially.setNightFactor);
     gadhiallyLightAnchors = builtGadhially.worldNightLightAnchors;
+    gadhiallyRig = builtGadhially.interactiveRig;
     addHero(gadhially.osmId, builtGadhially.group);
   }
 
   const empressView = buildingsById.get('relation/12343444');
+  let empressViewRig: EmpressViewInteractiveRig | undefined;
   if (empressView) {
     const builtEmpressView = buildEmpressViewSite(empressView, {
       castShadows,
@@ -1186,12 +1343,14 @@ export function buildSaddarHeroLandmarks(
     extraMaterials.push(...builtEmpressView.extraMaterials);
     nightFactorCallbacks.push(builtEmpressView.setNightFactor);
     empressViewLightAnchors = builtEmpressView.worldNightLightAnchors;
+    empressViewRig = builtEmpressView.interactiveRig;
     addHero(empressView.osmId, builtEmpressView.group);
     // Suppress overlapping OSM inner wing polygon inside the same Empress View footprint
     handledBuildingOsmIds.add('way/723895475');
   }
 
   const noorBhoy = buildingsById.get('way/757521078');
+  let noorBhoyRig: NoorBhoyInteractiveRig | undefined;
   if (noorBhoy) {
     const builtNoorBhoy = buildNoorBhoyBuildingSite(noorBhoy, {
       castShadows,
@@ -1202,10 +1361,12 @@ export function buildSaddarHeroLandmarks(
     extraMaterials.push(...builtNoorBhoy.extraMaterials);
     nightFactorCallbacks.push(builtNoorBhoy.setNightFactor);
     noorBhoyLightAnchors = builtNoorBhoy.worldNightLightAnchors;
+    noorBhoyRig = builtNoorBhoy.interactiveRig;
     addHero(noorBhoy.osmId, builtNoorBhoy.group);
   }
 
   const kda = buildingsById.get('relation/10452456');
+  let kdaRig: KdaInteractiveRig | undefined;
   if (kda) {
     const builtKda = buildKdaBuildingSite(kda, {
       castShadows,
@@ -1216,11 +1377,13 @@ export function buildSaddarHeroLandmarks(
     extraMaterials.push(...builtKda.extraMaterials);
     nightFactorCallbacks.push(builtKda.setNightFactor);
     kdaLightAnchors = builtKda.worldNightLightAnchors;
+    kdaRig = builtKda.interactiveRig;
     addHero(kda.osmId, builtKda.group);
   }
 
   const stateLife = buildingsById.get('way/526498276');
   const stateLifeTower = dataset.buildings.find((b) => b.osmId === 'way/526498275');
+  let stateLifeRig: StateLifeInteractiveRig | undefined;
   if (stateLife) {
     const builtStateLife = buildStateLifeBuildingSite(stateLife, stateLifeTower, {
       castShadows,
@@ -1231,6 +1394,7 @@ export function buildSaddarHeroLandmarks(
     extraMaterials.push(...builtStateLife.extraMaterials);
     nightFactorCallbacks.push(builtStateLife.setNightFactor);
     stateLifeLightAnchors = builtStateLife.worldNightLightAnchors;
+    stateLifeRig = builtStateLife.interactiveRig;
     addHero(stateLife.osmId, builtStateLife.group);
     handledBuildingOsmIds.add('way/526498275');
   }
@@ -1279,9 +1443,12 @@ export function buildSaddarHeroLandmarks(
   }
 
   const stAndrews = buildingsById.get('way/782313857');
+  let stAndrewsKirkRig: StAndrewsInteriorInteractiveRig | undefined;
   if (stAndrews) {
     const builtKirk = buildStAndrewsKirk(stAndrews, materials, castShadows);
     geometries.push(...builtKirk.geometries);
+    extraMaterials.push(...builtKirk.extraMaterials);
+    stAndrewsKirkRig = builtKirk.interactiveRig ?? undefined;
     addHero(stAndrews.osmId, builtKirk.group);
   }
 
@@ -1343,12 +1510,15 @@ export function buildSaddarHeroLandmarks(
       stPatricksCompound,
     ),
     ...parishBuildings.worldNightLightAnchors,
+    ...stAndrewsLightAnchors,
   ];
 
   return {
     group: root,
     geometries,
     extraMaterials,
+    extraTextures,
+    animators,
     nightFactorCallbacks,
     landmarkIds,
     handledBuildingOsmIds,
@@ -1358,5 +1528,14 @@ export function buildSaddarHeroLandmarks(
     christTheKingRig,
     stPatricksCathedralRig,
     stPatricksParishRig: parishBuildings.interactiveRig,
+    stAndrewsCompoundRig,
+    stAndrewsKirkRig,
+    gadhiallyRig,
+    rainbowRig,
+    empressViewRig,
+    noorBhoyRig,
+    kdaRig,
+    stateLifeRig,
+    jahangirParkRig,
   };
 }

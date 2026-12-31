@@ -24,6 +24,8 @@ export interface Stage6StructuresResult {
   highMastTowerCount: number;
   kioskStallCount: number;
   utilityRoomPlaced: boolean;
+  kioskTransforms?: Array<{ x: number; z: number; yaw: number }>;
+  utilityCenter?: LocalPoint2D | null;
   occupiedPoints: LocalPoint2D[];
   nightLightAnchors: NightLightAnchor[];
   cameraPresets: JahangirParkCameraPreset[];
@@ -902,6 +904,8 @@ export function buildShowcaseParkStructures(
     highMastTowerCount: mastPositions.length,
     kioskStallCount: kioskTransforms.length,
     utilityRoomPlaced: Boolean(utilityRes.center),
+    kioskTransforms,
+    utilityCenter: utilityRes.center,
     occupiedPoints: [
       ...mastPositions,
       ...kioskTransforms.map((k) => ({ x: k.x, z: k.z })),

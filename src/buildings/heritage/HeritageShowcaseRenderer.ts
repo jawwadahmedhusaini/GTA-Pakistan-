@@ -15,6 +15,17 @@ import type {
 import type { StPatricksPortalDoorsInteractiveRig } from './StPatricksPortalDoorsBuilder';
 import { ST_PATRICKS_PARISH_BUILDING_IDS } from './StPatricksParishBuildingsBuilder';
 import type { StPatricksParishInteractiveRig } from './StPatricksParishPropsBuilder';
+import type {
+  StAndrewsCompoundInteractiveRig,
+  StAndrewsInteriorInteractiveRig,
+} from './StAndrewsPropsBuilder';
+import type { GadhiallyInteractiveRig } from './GadhiallyInteriorBuilder';
+import type { RainbowInteractiveRig } from './RainbowInteriorBuilder';
+import type { EmpressViewInteractiveRig } from './EmpressViewInteriorBuilder';
+import type { NoorBhoyInteractiveRig } from './NoorBhoyInteriorBuilder';
+import type { KdaInteractiveRig } from './KdaInteriorBuilder';
+import type { StateLifeInteractiveRig } from './StateLifeInteriorBuilder';
+import type { JahangirParkInteractiveRig } from './JahangirParkInteractiveRig';
 
 export interface HeritageShowcaseStats {
   empressBuilt: boolean;
@@ -33,6 +44,7 @@ export class HeritageShowcaseRenderer {
   private readonly isSoftwareGl: boolean;
   private readonly ownedGeometries: THREE.BufferGeometry[] = [];
   private readonly ownedMaterials: THREE.Material[] = [];
+  private readonly ownedTextures: THREE.Texture[] = [];
   private readonly clockHands: AnimatedClockHands[] = [];
   private readonly animators: Array<(elapsedSeconds: number, nightFactor?: number) => void> = [];
   private readonly nightFactorCallbacks: Array<(nightFactor: number) => void> = [];
@@ -43,6 +55,15 @@ export class HeritageShowcaseRenderer {
   private christTheKingRig: ChristTheKingInteractiveRig | null = null;
   private stPatricksCathedralRig: StPatricksPortalDoorsInteractiveRig | null = null;
   private stPatricksParishRig: StPatricksParishInteractiveRig | null = null;
+  private stAndrewsCompoundRig: StAndrewsCompoundInteractiveRig | null = null;
+  private stAndrewsKirkRig: StAndrewsInteriorInteractiveRig | null = null;
+  private gadhiallyRig: GadhiallyInteractiveRig | null = null;
+  private rainbowRig: RainbowInteractiveRig | null = null;
+  private empressViewRig: EmpressViewInteractiveRig | null = null;
+  private noorBhoyRig: NoorBhoyInteractiveRig | null = null;
+  private kdaRig: KdaInteractiveRig | null = null;
+  private stateLifeRig: StateLifeInteractiveRig | null = null;
+  private jahangirParkRig: JahangirParkInteractiveRig | null = null;
   private landmarkIds: string[] = [];
   private handledBuildingIds = new Set<string>();
   private handledLandUseIds = new Set<string>();
@@ -105,6 +126,12 @@ export class HeritageShowcaseRenderer {
     if (landmarksResult.extraMaterials) {
       this.ownedMaterials.push(...landmarksResult.extraMaterials);
     }
+    if (landmarksResult.extraTextures) {
+      this.ownedTextures.push(...landmarksResult.extraTextures);
+    }
+    if (landmarksResult.animators) {
+      this.animators.push(...landmarksResult.animators);
+    }
     if (landmarksResult.nightFactorCallbacks) {
       this.nightFactorCallbacks.push(...landmarksResult.nightFactorCallbacks);
     }
@@ -119,6 +146,15 @@ export class HeritageShowcaseRenderer {
     this.christTheKingRig = landmarksResult.christTheKingRig ?? null;
     this.stPatricksCathedralRig = landmarksResult.stPatricksCathedralRig ?? null;
     this.stPatricksParishRig = landmarksResult.stPatricksParishRig ?? null;
+    this.stAndrewsCompoundRig = landmarksResult.stAndrewsCompoundRig ?? null;
+    this.stAndrewsKirkRig = landmarksResult.stAndrewsKirkRig ?? null;
+    this.gadhiallyRig = landmarksResult.gadhiallyRig ?? null;
+    this.rainbowRig = landmarksResult.rainbowRig ?? null;
+    this.empressViewRig = landmarksResult.empressViewRig ?? null;
+    this.noorBhoyRig = landmarksResult.noorBhoyRig ?? null;
+    this.kdaRig = landmarksResult.kdaRig ?? null;
+    this.stateLifeRig = landmarksResult.stateLifeRig ?? null;
+    this.jahangirParkRig = landmarksResult.jahangirParkRig ?? null;
 
     // Collect warm sandstone architectural uplight anchors for Dusk & Night NearestLightPool
     this.landmarkLightAnchors.push(...empressLightAnchors);
@@ -204,6 +240,42 @@ export class HeritageShowcaseRenderer {
     return this.stPatricksParishRig;
   }
 
+  public getStAndrewsCompoundRig(): StAndrewsCompoundInteractiveRig | null {
+    return this.stAndrewsCompoundRig;
+  }
+
+  public getStAndrewsKirkRig(): StAndrewsInteriorInteractiveRig | null {
+    return this.stAndrewsKirkRig;
+  }
+
+  public getGadhiallyRig(): GadhiallyInteractiveRig | null {
+    return this.gadhiallyRig;
+  }
+
+  public getRainbowRig(): RainbowInteractiveRig | null {
+    return this.rainbowRig;
+  }
+
+  public getEmpressViewRig(): EmpressViewInteractiveRig | null {
+    return this.empressViewRig;
+  }
+
+  public getNoorBhoyRig(): NoorBhoyInteractiveRig | null {
+    return this.noorBhoyRig;
+  }
+
+  public getKdaRig(): KdaInteractiveRig | null {
+    return this.kdaRig;
+  }
+
+  public getStateLifeRig(): StateLifeInteractiveRig | null {
+    return this.stateLifeRig;
+  }
+
+  public getJahangirParkRig(): JahangirParkInteractiveRig | null {
+    return this.jahangirParkRig;
+  }
+
   private lastElapsedSeconds: number | null = null;
 
   public update(elapsedSeconds: number, nightFactor: number = 0): void {
@@ -235,7 +307,31 @@ export class HeritageShowcaseRenderer {
       this.stPatricksCathedralRig.update(nightFactor, elapsedSeconds, dt);
     }
     if (this.stPatricksParishRig) {
-      this.stPatricksParishRig.update(nightFactor);
+      this.stPatricksParishRig.update(nightFactor, elapsedSeconds, dt);
+    }
+    if (this.stAndrewsCompoundRig) {
+      this.stAndrewsCompoundRig.update(nightFactor);
+    }
+    if (this.stAndrewsKirkRig) {
+      this.stAndrewsKirkRig.update(nightFactor, elapsedSeconds, dt);
+    }
+    if (this.gadhiallyRig) {
+      this.gadhiallyRig.update(nightFactor, elapsedSeconds, dt);
+    }
+    if (this.rainbowRig) {
+      this.rainbowRig.update(nightFactor, elapsedSeconds, dt);
+    }
+    if (this.empressViewRig) {
+      this.empressViewRig.update(nightFactor, elapsedSeconds, dt);
+    }
+    if (this.noorBhoyRig) {
+      this.noorBhoyRig.update(nightFactor, elapsedSeconds, dt);
+    }
+    if (this.kdaRig) {
+      this.kdaRig.update(nightFactor, elapsedSeconds, dt);
+    }
+    if (this.stateLifeRig) {
+      this.stateLifeRig.update(nightFactor, elapsedSeconds, dt);
     }
     if (this.clockHands.length === 0) return;
     // Authentic Pakistan Standard Time (UTC+5) + continuous second progression
@@ -267,8 +363,12 @@ export class HeritageShowcaseRenderer {
     for (const mat of this.ownedMaterials) {
       mat.dispose();
     }
+    for (const tex of this.ownedTextures) {
+      tex.dispose();
+    }
     this.ownedGeometries.length = 0;
     this.ownedMaterials.length = 0;
+    this.ownedTextures.length = 0;
     this.clockHands.length = 0;
     this.animators.length = 0;
     this.nightFactorCallbacks.length = 0;
@@ -280,6 +380,51 @@ export class HeritageShowcaseRenderer {
     this.stPatricksCompoundRig = null;
     this.christTheKingRig = null;
     this.stPatricksCathedralRig = null;
+    if (this.stPatricksParishRig) {
+      for (const tex of this.stPatricksParishRig.textures) {
+        tex.dispose();
+      }
+      this.stPatricksParishRig = null;
+    }
+    this.stAndrewsCompoundRig = null;
+    this.stAndrewsKirkRig = null;
+    if (this.gadhiallyRig) {
+      for (const tex of this.gadhiallyRig.textures) {
+        tex.dispose();
+      }
+      this.gadhiallyRig = null;
+    }
+    if (this.rainbowRig) {
+      for (const tex of this.rainbowRig.textures) {
+        tex.dispose();
+      }
+      this.rainbowRig = null;
+    }
+    if (this.empressViewRig) {
+      for (const tex of this.empressViewRig.textures) {
+        tex.dispose();
+      }
+      this.empressViewRig = null;
+    }
+    if (this.noorBhoyRig) {
+      for (const tex of this.noorBhoyRig.textures) {
+        tex.dispose();
+      }
+      this.noorBhoyRig = null;
+    }
+    if (this.kdaRig) {
+      for (const tex of this.kdaRig.textures) {
+        tex.dispose();
+      }
+      this.kdaRig = null;
+    }
+    if (this.stateLifeRig) {
+      for (const tex of this.stateLifeRig.textures) {
+        tex.dispose();
+      }
+      this.stateLifeRig = null;
+    }
+    this.jahangirParkRig = null;
     this.empressBuilt = false;
   }
 

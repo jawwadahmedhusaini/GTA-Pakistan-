@@ -8,6 +8,11 @@ import {
   createBoxGeometryWorldUV,
   createExtrudedFootprintGeometry,
 } from './polygonGeometry';
+import {
+  buildRainbowHollowInterior,
+  type RainbowInteractiveRig,
+} from './RainbowInteriorBuilder';
+import { resolveRainbowDoorSpecs } from './rainbowDoors';
 
 export interface InteractiveShopMetadata {
   id: string;
@@ -31,6 +36,7 @@ export interface RainbowCentreBuildResult {
   setNightFactor: (nightFactor: number) => void;
   worldNightLightAnchors: NightLightAnchor[];
   interactiveShops: InteractiveShopMetadata[];
+  interactiveRig?: RainbowInteractiveRig;
 }
 
 export interface RainbowCentreBuildOptions {
@@ -1462,8 +1468,11 @@ export function buildRainbowCentreSite(
     group.add(plinth);
   }
 
-  // 3. Main 10-Story Weathered Concrete Core (real OSM footprint)
-  const coreGeo = createExtrudedFootprintGeometry(clean, totalH, { baseY: plinthH, uvScale: 0.11 });
+  // 3. Upper 9-Storey Weathered Concrete Core (lifted above ground floor so plaza interior is truly hollow)
+  const coreGeo = createExtrudedFootprintGeometry(clean, totalH - groundShopH, {
+    baseY: plinthH + groundShopH,
+    uvScale: 0.11,
+  });
   if (coreGeo) {
     const core = new THREE.Mesh(trackGeo(coreGeo), mats.concreteWall);
     core.name = 'rainbow_main_core';
@@ -1471,6 +1480,21 @@ export function buildRainbowCentreSite(
     core.castShadow = castShadows;
     group.add(core);
   }
+
+  // 3B. Hollow, walkable ground-floor plaza interior (pierced walls, dual doors, atrium, arcade, shops & washroom)
+  const rainbowDoors = resolveRainbowDoorSpecs(b);
+  const builtInterior = buildRainbowHollowInterior({
+    clean,
+    doors: rainbowDoors,
+    exteriorWallMat: mats.concreteWall,
+    trimMat: mats.concreteSlab,
+    plinthMat: mats.plinthGranite,
+    wroughtIronMat: mats.wroughtIron,
+    agedBrassMat: mats.terracottaTrim,
+    castShadows,
+    trackGeo,
+  });
+  group.add(builtInterior.group);
 
   // 4. Facade Edges — identify main Mansfield St west facade (longest edge facing Empress Market)
   const edges = extractEdges(clean, 3.8);
@@ -1520,8 +1544,11 @@ export function buildRainbowCentreSite(
     const shopBayW = spanW / shopBayCount;
     const entranceBayIdx = isMainFacade && shopBayCount >= 4 ? Math.floor(shopBayCount * 0.5) : -1;
 
-    // Continuous dark arcade recessed backing
-    batcher.add(mats.darkRecess, unitBox, em, 0, groundShopH * 0.5, 0.05, 0, 0, 0, spanW, groundShopH, 0.14);
+    // Skip continuous opaque recess backing on the two pierced entrance facades so players see & walk straight inside
+    const hasPortal = isMainFacade || rainbowDoors.some((d) => !d.isMain && Math.hypot(d.centerX - edge.midX, d.centerZ - edge.midZ) < 1.5);
+    if (!hasPortal) {
+      batcher.add(mats.darkRecess, unitBox, em, 0, groundShopH * 0.5, 0.05, 0, 0, 0, spanW, groundShopH, 0.14);
+    }
 
     // Podium fascia beam & mezzanine slab overhang (world-meter UVs eliminate horizontal stretch)
     batcher.add(mats.concreteSlab, unitBox, em, 0, groundShopH + 0.18, 0.55, 0, 0, 0, edge.len + 0.65, 0.42, 1.25, 0.12);
@@ -1562,13 +1589,8 @@ export function buildRainbowCentreSite(
           const portalX = sx - shopBayW * 0.5;
           const portalH = groundShopH + 0.1;
 
-          // Deep recessed dark-warm arcade entrance gallery with clearly visible lit bazaar interior (fixes z-occlusion!)
-          batcher.add(mats.darkRecess, unitBox, em, portalX, portalH * 0.48, 0.04, 0, 0, 0, portalW, portalH * 0.94, 0.24);
-          // Warm lit bazaar passage backdrop positioned cleanly in front of darkRecess
-          batcher.add(mats.shopInteriorLit, unitBox, em, portalX, portalH * 0.46, 0.24, 0, 0, 0, portalW * 0.88, portalH * 0.86, 0.08);
-          // Central steel double-door archway divider & transom bar
-          batcher.add(mats.wroughtIron, unitBox, em, portalX, portalH * 0.44, 0.34, 0, 0, 0, 0.18, portalH * 0.86, 0.16);
-          batcher.add(mats.wroughtIron, unitBox, em, portalX, portalH * 0.68, 0.34, 0, 0, 0, portalW * 0.9, 0.14, 0.16);
+          // Open pierced entrance frame (real hollow plaza interior visible directly beyond!)
+          batcher.add(mats.wroughtIron, unitBox, em, portalX, portalH * 0.72, 0.34, 0, 0, 0, portalW * 0.9, 0.14, 0.16);
           // Recessed entrance side walls giving genuine walkthrough depth
           for (const side of [-1, 1]) {
             batcher.add(mats.plinthGranite, unitBox, em, portalX + side * (portalW * 0.45), portalH * 0.46, 0.85, 0, 0, 0, 0.28, portalH * 0.92, 1.35);
@@ -1622,6 +1644,12 @@ export function buildRainbowCentreSite(
         shutterSeed < 5 ? 'open' : shutterSeed < 8 ? 'half_open' : 'closed';
 
       const worldCenter = localToWorld(edge, sx, groundShopH * 0.42, 0.55);
+      if (
+        !isMainFacade &&
+        rainbowDoors.some((d) => !d.isMain && Math.hypot(worldCenter.x - d.centerX, worldCenter.z - d.centerZ) < shopBayW * 0.52)
+      ) {
+        continue;
+      }
       const shopMeta: InteractiveShopMetadata = {
         id: `rainbow_shop_${edgeIdx}_${sb}`,
         name: entry.name,
@@ -2037,9 +2065,10 @@ export function buildRainbowCentreSite(
   return {
     group,
     geometries,
-    extraMaterials: mats.all,
+    extraMaterials: [...mats.all, ...builtInterior.extraMaterials],
     setNightFactor,
     worldNightLightAnchors,
     interactiveShops,
+    interactiveRig: builtInterior.rig,
   };
 }

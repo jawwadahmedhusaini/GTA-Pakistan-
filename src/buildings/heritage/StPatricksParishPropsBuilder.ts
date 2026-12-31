@@ -2,6 +2,10 @@ import * as THREE from 'three';
 import type { EmpressPlaqueFact, EmpressPlaqueRig } from './EmpressMarketCourtyardBuilder';
 import type { HeritageMaterials } from './HeritageMaterials';
 import { createBrassPlaqueFaceMaterial } from './StPatricksCompoundPropsBuilder';
+import type {
+  StPatricksInteriorSeatRig,
+  StPatricksPipeOrganRig,
+} from './StPatricksInteriorPropsBuilder';
 import { createBoxGeometryWorldUV } from './polygonGeometry';
 
 export interface StPatricksParishShutterRig {
@@ -31,11 +35,62 @@ export interface StPatricksParishLampRig {
   update: (nightFactor: number) => void;
 }
 
+export interface StPatricksParishDoorRig {
+  id: string;
+  label: string;
+  colliderId: string;
+  group: THREE.Group;
+  leaves: Array<{
+    pivot: THREE.Group;
+    closedAngleRad: number;
+    openAngleRad: number;
+  }>;
+  defaultOpen: boolean;
+  worldAnchor: { x: number; y: number; z: number };
+}
+
+export interface StPatricksParishCeilingFanRig {
+  pivot: THREE.Group;
+  speedRadPerSec: number;
+  isOn: () => boolean;
+}
+
+export interface StPatricksParishFanSwitchRig {
+  id: string;
+  label: string;
+  switchGroup: THREE.Group;
+  worldAnchor: { x: number; y: number; z: number };
+  defaultOn: boolean;
+  isOn: () => boolean;
+  setOn: (on: boolean) => void;
+}
+
+export interface StPatricksParishTapRig {
+  id: string;
+  label: string;
+  tapGroup: THREE.Group;
+  waterStream: THREE.Mesh;
+  worldAnchor: { x: number; y: number; z: number };
+  defaultOn: boolean;
+  isOn: () => boolean;
+  setOn: (on: boolean) => void;
+}
+
 export interface StPatricksParishInteractiveRig {
   shutters: StPatricksParishShutterRig[];
   lampSwitches: StPatricksParishLampRig[];
+  doors: StPatricksParishDoorRig[];
+  roomDoors: StPatricksParishDoorRig[];
+  interiorSwitches: StPatricksParishLampRig[];
+  ceilingFans: StPatricksParishCeilingFanRig[];
+  fanSwitches: StPatricksParishFanSwitchRig[];
+  taps: StPatricksParishTapRig[];
+  seats: StPatricksInteriorSeatRig[];
+  infoBoards: EmpressPlaqueRig[];
+  choirPiano: StPatricksPipeOrganRig | null;
   plaques: EmpressPlaqueRig[];
-  update: (nightFactor: number) => void;
+  textures: THREE.Texture[];
+  update: (nightFactor: number, elapsedSeconds?: number, dt?: number) => void;
 }
 
 export interface ParishShutterBayPlacement {
@@ -326,7 +381,17 @@ export function buildStPatricksParishInteractiveProps(params: {
     rig: {
       shutters,
       lampSwitches,
+      doors: [],
+      roomDoors: [],
+      interiorSwitches: [],
+      ceilingFans: [],
+      fanSwitches: [],
+      taps: [],
+      seats: [],
+      infoBoards: [],
+      choirPiano: null,
       plaques,
+      textures: [],
       update: (nightFactor: number) => {
         for (const sw of lampSwitches) {
           sw.update(nightFactor);

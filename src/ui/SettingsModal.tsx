@@ -30,7 +30,7 @@ interface SettingsModalProps {
   onClose: () => void;
 }
 
-const QUALITY_ORDER: GraphicsQuality[] = ['low', 'medium', 'high', 'ultra'];
+const QUALITY_ORDER: GraphicsQuality[] = ['low', 'medium', 'high'];
 const TIME_OPTIONS: Array<{ id: TimeOfDayPreset; label: string }> = [
   { id: 'morning', label: 'Morning' },
   { id: 'afternoon', label: 'Afternoon' },
@@ -219,10 +219,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 Graphics Quality
               </span>
               <span className="font-mono text-xs text-[#E5A93C] tabular-nums">
-                Radius {activeProfile.chunkLoadRadius} chunks
+                {activeProfile.drawDistanceMeters} m · {activeProfile.chunkLoadRadius} chunks
               </span>
             </div>
-            <div className="grid grid-cols-4 gap-1.5 rounded-md bg-[#141517] p-1">
+            <div className="grid grid-cols-3 gap-1.5 rounded-md bg-[#141517] p-1">
               {QUALITY_ORDER.map((preset) => {
                 const selected = settings.quality === preset;
                 return (
@@ -364,6 +364,33 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 onUpdateSettings({
                   ...settings,
                   postProcessingEnabled: e.target.checked,
+                })
+              }
+              className="h-5 w-5 cursor-pointer accent-[#D97724]"
+            />
+          </div>
+
+          {/* Optional FPS Counter Toggle */}
+          <div className="flex items-center justify-between rounded-md border border-[#C8A97E]/20 bg-[#141517] px-4 py-3">
+            <div>
+              <label
+                htmlFor="fps-counter-toggle"
+                className="block text-sm font-medium text-[#E8DFD1]"
+              >
+                FPS Counter
+              </label>
+              <span className="text-xs text-[#9A948A]">
+                Display a lightweight real-time frame rate badge in the top-right HUD
+              </span>
+            </div>
+            <input
+              id="fps-counter-toggle"
+              type="checkbox"
+              checked={settings.showFpsCounter}
+              onChange={(e) =>
+                onUpdateSettings({
+                  ...settings,
+                  showFpsCounter: e.target.checked,
                 })
               }
               className="h-5 w-5 cursor-pointer accent-[#D97724]"

@@ -244,3 +244,151 @@ test('Stage 10 (St. Patrick\'s): parish verandah shutters pivot cleanly, lamp sw
   for (const mat of built.extraMaterials) mat.dispose();
   stubMats.dispose();
 });
+
+test('Stage 10+ (St. Patrick\'s): all 8 parish buildings are walkable with openable double doors, clear entry thresholds, and interior light switches', async () => {
+  const { resolveStPatricksParishDoorSpec, sampleStPatricksParishElevation, ST_PATRICKS_PARISH_META } =
+    await import('./stPatricksParishDoors');
+  const dataset = loadSaddarDataset();
+  const compound = dataset.landUse.find((lu) => lu.osmId === 'way/681523987');
+  const cathedral = dataset.buildings.find((b) => b.osmId === 'way/681523986');
+  const monument = dataset.buildings.find((b) => b.osmId === 'way/681523988');
+  assert.ok(compound && cathedral);
+
+  const courtyardTarget = monument?.centroidLocal ?? cathedral.centroidLocal;
+  const buildingsById = new Map<string, ProcessedBuilding>();
+  for (const b of dataset.buildings) buildingsById.set(b.osmId, b);
+
+  const stubMats = createStubHeritageMaterials();
+  const built = buildStPatricksParishBuildings(buildingsById, stubMats.materials, false);
+  const rig = built.interactiveRig;
+
+  assert.equal(rig.doors.length, 8, 'Expected all 8 parish/convent buildings to have openable double doors');
+  assert.equal(rig.interiorSwitches.length, 8, 'Expected all 8 parish/convent buildings to have interior light switches');
+
+  // Verify old solid body prisms are replaced by hollow interior shells
+  const names: string[] = [];
+  built.group.traverse((obj) => {
+    if (obj.name) names.push(obj.name);
+  });
+  for (const osmId of Object.keys(ST_PATRICKS_PARISH_META)) {
+    const safeId = osmId.replace(/[^a-zA-Z0-9_]/g, '_');
+    assert.ok(names.includes(`${safeId}_walkable_interior_shell`), `Expected hollow shell for ${osmId}`);
+    assert.ok(names.includes(`${safeId}_interior_pendant`), `Expected interior pendant lamp for ${osmId}`);
+    assert.ok(names.includes(`${safeId}_interior_furniture`), `Expected furnished interior group for ${osmId}`);
+  }
+
+  const cols = buildStPatricksColliders({
+    compound,
+    cathedral,
+    monument,
+    parishBuildings: dataset.buildings,
+    roads: dataset.roads,
+  });
+  const world = new CollisionWorld();
+  world.registerMany(cols.colliders);
+
+  for (const osmId of Object.keys(ST_PATRICKS_PARISH_META)) {
+    const b = buildingsById.get(osmId);
+    assert.ok(b, `Expected ${osmId} in dataset`);
+    const spec = resolveStPatricksParishDoorSpec(b, courtyardTarget, dataset.buildings);
+    assert.ok(spec, `Expected door spec for ${osmId}`);
+
+    const doorEntry = world.get(spec.colliderId);
+    assert.ok(doorEntry, `Expected dynamic door collider ${spec.colliderId}`);
+    assert.equal(doorEntry.active, false, `${spec.colliderId} must start open`);
+
+    // Walking straight through open doorway must be unobstructed
+    const openPos = world.resolveCircle(spec.centerX, spec.centerZ, 0.36);
+    assert.ok(
+      Math.hypot(openPos.x - spec.centerX, openPos.z - spec.centerZ) < 0.08,
+      `Open doorway for ${spec.label} should be walkable`,
+    );
+
+    // Closing the door blocks the doorway cleanly
+    world.setColliderActive(spec.colliderId, true);
+    const closedPos = world.resolveCircle(spec.centerX, spec.centerZ, 0.36);
+    assert.ok(
+      Math.hypot(closedPos.x - spec.centerX, closedPos.z - spec.centerZ) > 0.2,
+      `Closed doorway for ${spec.label} must block entry`,
+    );
+    world.setColliderActive(spec.colliderId, false);
+
+    // Step elevation rises smoothly 0 -> plinthH and interior floor stays at plinthH
+    const outside = { x: spec.centerX + spec.outX * (spec.stepRun + 0.5), z: spec.centerZ + spec.outZ * (spec.stepRun + 0.5) };
+    const inside = { x: spec.centerX - spec.outX * 1.8, z: spec.centerZ - spec.outZ * 1.8 };
+    assert.equal(sampleStPatricksParishElevation(outside.x, outside.z, [b], courtyardTarget), 0);
+    assert.equal(sampleStPatricksParishElevation(inside.x, inside.z, [b], courtyardTarget), spec.plinthH);
+  }
+
+  for (const door of rig.doors) {
+    assert.equal(door.leaves.length, 2, `Door ${door.id} must have 2 hinged leaves`);
+    assert.ok(door.leaves[0].openAngleRad * door.leaves[1].openAngleRad < 0, `Door ${door.id} leaves must swing opposite`);
+  }
+
+  for (const sw of rig.interiorSwitches) {
+    sw.setOn(false);
+    assert.equal(sw.isOn(), false);
+    assert.equal(sw.pointLight.intensity, 0);
+    sw.setOn(true);
+    sw.update(0.8);
+    assert.ok(sw.pointLight.intensity > 10);
+  }
+
+  for (const geo of built.geometries) geo.dispose();
+  for (const mat of built.extraMaterials) mat.dispose();
+  for (const tex of rig.textures) tex.dispose();
+  stubMats.dispose();
+});
+
+test('Stage 10++ (St. Patrick\'s): all 8 parish/school buildings have textured multi-room interiors, washrooms, spinning fans, taps, seats, boards & choir piano', () => {
+  const dataset = loadSaddarDataset();
+  const buildingsById = new Map<string, ProcessedBuilding>();
+  for (const b of dataset.buildings) buildingsById.set(b.osmId, b);
+
+  const stubMats = createStubHeritageMaterials();
+  const built = buildStPatricksParishBuildings(buildingsById, stubMats.materials, false);
+  const rig = built.interactiveRig;
+
+  assert.ok(rig.textures.length >= 15, `Expected >= 15 procedural interior textures, got ${rig.textures.length}`);
+  assert.ok(rig.roomDoors.length >= 10, `Expected >= 10 interior room/stall doors, got ${rig.roomDoors.length}`);
+  assert.ok(rig.ceilingFans.length >= 15, `Expected >= 15 ceiling fans across rooms & corridors, got ${rig.ceilingFans.length}`);
+  assert.equal(rig.fanSwitches.length, 8, 'Expected one ceiling fan switch per parish building');
+  assert.ok(rig.taps.length >= 6, `Expected >= 6 interactive washroom sink taps, got ${rig.taps.length}`);
+  assert.ok(rig.seats.length >= 8, `Expected >= 8 sittable interior benches/chairs, got ${rig.seats.length}`);
+  assert.ok(rig.infoBoards.length >= 8, `Expected >= 8 readable chalkboards/noticeboards, got ${rig.infoBoards.length}`);
+  assert.ok(rig.choirPiano !== null, 'Expected interactive upright harmonium piano in Choir Pavilion');
+
+  // Verify washroom ceramic tiled floor patches exist
+  const names: string[] = [];
+  built.group.traverse((obj) => {
+    if (obj.name) names.push(obj.name);
+  });
+  const tileFloorNames = names.filter((n) => n.endsWith('_wc_tile_floor') || n.includes('wc_main_tile_floor'));
+  assert.ok(tileFloorNames.length >= 6, `Expected >= 6 tiled washrooms across buildings, got ${tileFloorNames.length}: ${tileFloorNames.join(', ')}`);
+
+  // Verify ceiling fans spin when ON and stop when switched OFF
+  const fan0 = rig.ceilingFans[0];
+  const r0 = fan0.pivot.rotation.y;
+  rig.update(0.25, 1.0, 0.05);
+  assert.ok(fan0.pivot.rotation.y > r0, 'Expected ceiling fan blade pivot to rotate when switched ON');
+
+  for (const fsw of rig.fanSwitches) fsw.setOn(false);
+  const rPaused = fan0.pivot.rotation.y;
+  rig.update(0.25, 2.0, 0.05);
+  assert.equal(fan0.pivot.rotation.y, rPaused, 'Expected ceiling fans to stop when switched OFF');
+
+  // Verify washroom taps toggle running water visibility
+  const tap0 = rig.taps[0];
+  assert.equal(tap0.waterStream.visible, false);
+  tap0.setOn(true);
+  assert.equal(tap0.waterStream.visible, true);
+  rig.update(0.25, 2.4, 0.05);
+  tap0.setOn(false);
+  assert.equal(tap0.waterStream.visible, false);
+
+  for (const geo of built.geometries) geo.dispose();
+  for (const mat of built.extraMaterials) mat.dispose();
+  for (const tex of rig.textures) tex.dispose();
+  stubMats.dispose();
+});
+

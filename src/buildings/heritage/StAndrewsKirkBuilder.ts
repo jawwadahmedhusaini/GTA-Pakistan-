@@ -23,6 +23,12 @@ import {
   type StAndrewsCameraPreset,
   type StAndrewsInteriorCameraPreset,
 } from './StAndrewsInteriorBuilder';
+import type { StAndrewsDoorLeafRig } from './StAndrewsPorchBuilder';
+import { resolveStAndrewsKirkFrame } from './stAndrewsColliders';
+import {
+  buildStAndrewsInteriorProps,
+  type StAndrewsInteriorInteractiveRig,
+} from './StAndrewsPropsBuilder';
 
 /**
  * Authoritative OSM identifiers for St. Andrew's Scottish Kirk (1868) and its compound.
@@ -112,11 +118,13 @@ export interface StAndrewsAnchorsLocal {
 export interface StAndrewsKirkBuildResult {
   group: THREE.Group;
   geometries: THREE.BufferGeometry[];
+  extraMaterials: THREE.Material[];
   materials: StAndrewsMaterialBundle;
   axisFrame: StAndrewsAxisFrame | null;
   anchors: StAndrewsAnchorsLocal | null;
   interiorCameraPresets: StAndrewsInteriorCameraPreset[];
   sa10CameraPresets: StAndrewsCameraPreset[];
+  interactiveRig: StAndrewsInteriorInteractiveRig | null;
   dispose: () => void;
 }
 
@@ -768,6 +776,7 @@ export function buildStAndrewsKirk(
   const group = new THREE.Group();
   group.name = `hero_${spec.id}`;
   const geometries: THREE.BufferGeometry[] = [];
+  const extraMaterials: THREE.Material[] = [];
 
   const trackGeo = <T extends THREE.BufferGeometry>(g: T): T => {
     geometries.push(g);
@@ -788,17 +797,18 @@ export function buildStAndrewsKirk(
 
   const dispose = (): void => {
     for (const g of geometries) g.dispose();
+    for (const m of extraMaterials) m.dispose();
     kirkMats.dispose();
   };
 
   const clean = cleanOpenRing(b.footprintLocal);
   if (clean.length < 3) {
-    return { group, geometries, materials: kirkMats, axisFrame: null, anchors: null, interiorCameraPresets: [], sa10CameraPresets: [], dispose };
+    return { group, geometries, extraMaterials, materials: kirkMats, axisFrame: null, anchors: null, interiorCameraPresets: [], sa10CameraPresets: [], interactiveRig: null, dispose };
   }
 
   const axisFrame = resolveStAndrewsAxisFrame(clean);
   if (!axisFrame) {
-    return { group, geometries, materials: kirkMats, axisFrame: null, anchors: null, interiorCameraPresets: [], sa10CameraPresets: [], dispose };
+    return { group, geometries, extraMaterials, materials: kirkMats, axisFrame: null, anchors: null, interiorCameraPresets: [], sa10CameraPresets: [], interactiveRig: null, dispose };
   }
 
   // Deterministic local coordinate frame derived directly from SA-02 resolveStAndrewsAxisFrame
@@ -1179,6 +1189,7 @@ export function buildStAndrewsKirk(
   westAisleGroup.add(westSouthEnd);
 
   // SA-05: Full 3D octagonal entrance porch reconstructed directly over OSM edges 0..4 (v0..v5)
+  let builtPorchLeaves: StAndrewsDoorLeafRig[] = [];
   if (axisFrame.southPorchEdges.length >= 5) {
     const rawPts: LocalPoint2D[] = [];
     for (const e of axisFrame.southPorchEdges) {
@@ -1199,6 +1210,7 @@ export function buildStAndrewsKirk(
       specOverrides: { aisleWallT: aisleT },
     });
     geometries.push(...builtPorch.geometries);
+    builtPorchLeaves = builtPorch.entranceDoorLeaves;
     kirkFrame.add(builtPorch.group);
   }
 
@@ -1699,6 +1711,21 @@ export function buildStAndrewsKirk(
   geometries.push(...builtInterior.geometries);
   kirkFrame.add(builtInterior.group);
 
+  const stAndrewsFrame = resolveStAndrewsKirkFrame(b);
+  const interactiveRig = stAndrewsFrame
+    ? buildStAndrewsInteriorProps({
+        kirkFrame,
+        frame: stAndrewsFrame,
+        materials: kirkMats,
+        castShadows,
+        geometries,
+        extraMaterials,
+        entranceDoorLeaves: builtPorchLeaves,
+        towerDoorLeaves: builtTower.towerDoorLeaves,
+        bellPivot: builtTower.bellPivot,
+      })
+    : null;
+
   const sa10CameraPresets = buildStAndrewsIntegrationCameraPresets({
     uCenter,
     spanZ,
@@ -1712,11 +1739,13 @@ export function buildStAndrewsKirk(
   return {
     group,
     geometries,
+    extraMaterials,
     materials: kirkMats,
     axisFrame,
     anchors,
     interiorCameraPresets: builtInterior.cameraPresets,
     sa10CameraPresets,
+    interactiveRig,
     dispose,
   };
 }

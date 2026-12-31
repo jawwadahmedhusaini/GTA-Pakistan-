@@ -500,6 +500,8 @@ export class JahangirAviaryMaterials {
   public readonly wireMeshWall: THREE.MeshStandardMaterial;
   public readonly wireMeshRoof: THREE.MeshStandardMaterial;
   public readonly crescentStarEmblem: THREE.MeshStandardMaterial;
+  public readonly interiorHabitat: THREE.MeshStandardMaterial;
+  public readonly birds: THREE.MeshStandardMaterial;
 
   private readonly ownedTextures: THREE.Texture[] = [];
   private readonly ownedMaterials: THREE.Material[] = [];
@@ -636,6 +638,29 @@ export class JahangirAviaryMaterials {
       polygonOffsetUnits: -2,
     });
 
+    this.interiorHabitat = new THREE.MeshStandardMaterial({
+      name: 'aviary_mat_interior_habitat',
+      color: 0xffffff,
+      vertexColors: true,
+      normalMap: ground.normalMap,
+      normalScale: new THREE.Vector2(0.75, 0.75),
+      roughnessMap: ground.roughnessMap,
+      aoMap: ground.aoMap,
+      aoMapIntensity: 0.65,
+      roughness: 0.88,
+      metalness: 0.04,
+      side: THREE.DoubleSide,
+    });
+
+    this.birds = new THREE.MeshStandardMaterial({
+      name: 'aviary_mat_birds',
+      color: 0xffffff,
+      vertexColors: false,
+      roughness: 0.56,
+      metalness: 0.04,
+      side: THREE.DoubleSide,
+    });
+
     this.ownedMaterials.push(
       this.foundationCurb,
       this.interiorGround,
@@ -645,6 +670,8 @@ export class JahangirAviaryMaterials {
       this.wireMeshWall,
       this.wireMeshRoof,
       this.crescentStarEmblem,
+      this.interiorHabitat,
+      this.birds,
     );
   }
 

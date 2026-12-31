@@ -14,6 +14,7 @@ import {
   resolveCathedralWestPortalPoint,
 } from './StPatricksCathedralBuilder';
 import { ST_PATRICKS_PARISH_BUILDING_IDS } from './StPatricksParishBuildingsBuilder';
+import { resolveStPatricksParishDoorSpec } from './stPatricksParishDoors';
 import {
   localFrameBoxToWorldOBB,
   localFramePointToWorldXZ,
@@ -736,15 +737,49 @@ export function buildStPatricksColliders(params: {
   // High Altar table in Sanctuary (`x = 43.35`, `z = 0`)
   pushCatLocalBox('col_stpat_high_altar', 'prop', 43.35, 0, 0.58, 1.64);
 
-  // 5. Surrounding 8 Parish, Convent & Pavilion Building Footprints (edge wall OBBs)
+  // 5. Surrounding 8 Parish, Convent & Pavilion Building Footprints (edge wall OBBs split around real doorways!)
+  const parishCourtyardTarget: LocalPoint2D = monument?.centroidLocal ?? cathedral?.centroidLocal ?? { x: 487.38, z: 67.23 };
   for (const b of parishBuildings) {
     const ring = cleanOpenRing(b.footprintLocal);
     if (ring.length < 3) continue;
     const safeId = b.osmId.replace(/[^a-zA-Z0-9_]/g, '_');
+    const doorSpec = resolveStPatricksParishDoorSpec(b, parishCourtyardTarget, parishBuildings);
     for (let i = 0; i < ring.length; i++) {
       const a = ring[i];
       const c = ring[(i + 1) % ring.length];
-      pushWorldWallSpan(`col_stpat_parish_${safeId}_${i}`, 'wall', a.x, a.z, c.x, c.z, 0.28);
+      if (doorSpec && i === doorSpec.edgeIndex) {
+        pushWorldWallSpan(
+          `col_stpat_parish_${safeId}_${i}_l`,
+          'wall',
+          a.x,
+          a.z,
+          doorSpec.pierLX,
+          doorSpec.pierLZ,
+          0.26,
+        );
+        pushWorldWallSpan(
+          `col_stpat_parish_${safeId}_${i}_r`,
+          'wall',
+          doorSpec.pierRX,
+          doorSpec.pierRZ,
+          c.x,
+          c.z,
+          0.26,
+        );
+        // Dynamic entrance door collider (starts open = false so players see & walk straight inside!)
+        pushWorldWallSpan(
+          doorSpec.colliderId,
+          'gate',
+          doorSpec.pierLX,
+          doorSpec.pierLZ,
+          doorSpec.pierRX,
+          doorSpec.pierRZ,
+          0.2,
+          false,
+        );
+      } else {
+        pushWorldWallSpan(`col_stpat_parish_${safeId}_${i}`, 'wall', a.x, a.z, c.x, c.z, 0.28);
+      }
     }
   }
 
